@@ -23,6 +23,33 @@ interface AuthContextValue {
   logout: () => Promise<void>;
 }
 
+function profileFromResponse(data: unknown, fallbackFullName?: string): Profile {
+  const profile =
+    typeof data === 'object' && data !== null && 'profile' in data
+      ? (data as { profile?: unknown }).profile
+      : undefined;
+
+  if (typeof profile !== 'object' || profile === null) {
+    throw new Error('Your account profile could not be loaded. Please sign in again.');
+  }
+
+  const candidate = profile as Partial<Profile>;
+  const fullName =
+    typeof candidate.fullName === 'string' && candidate.fullName.trim()
+      ? candidate.fullName.trim()
+      : fallbackFullName?.trim();
+
+  if (!fullName) {
+    throw new Error('Your account profile is missing a name. Please update your profile or contact the lab administrator.');
+  }
+
+  return { ...candidate, fullName } as Profile;
+}
+
+function nameFromEmail(email: string): string {
+  return email.trim().split('@')[0] ?? '';
+}
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -31,9 +58,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshProfile = useCallback(async (): Promise<Profile | null> => {
     try {
-      const data = await apiRequest<{ profile: Profile }>('/api/auth/me');
-      setProfile(data.profile);
-      return data.profile;
+      const data = await apiRequest<unknown>('/api/auth/me');
+      const firebaseUser = auth.currentUser;
+      const fallbackName = firebaseUser?.displayName?.trim() ||
+        (firebaseUser?.email ? nameFromEmail(firebaseUser.email) : undefined);
+      const loadedProfile = profileFromResponse(data, fallbackName);
+      setProfile(loadedProfile);
+      return loadedProfile;
     } catch {
       setProfile(null);
       return null;
@@ -62,7 +93,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (auth.currentUser) {
       await firebaseLogOut();
     }
-    const data = await apiRequest<{ token: string; profile: Profile }>(
+    const data = await apiRequest<unknown>(
       '/api/auth/login',
       {
         method: 'POST',
@@ -70,9 +101,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
       false,
     );
-    setMemorySessionToken(data.token);
-    setProfile(data.profile);
-    return data.profile;
+    const response = data as { token?: unknown };
+    if (typeof response?.token !== 'string' || !response.token) {
+      throw new Error('Sign-in response did not include a valid session. Please try again.');
+    }
+    const loadedProfile = profileFromResponse(data, nameFromEmail(email));
+    setMemorySessionToken(response.token);
+    setProfile(loadedProfile);
+    return loadedProfile;
   }, []);
 
   const registerUser = useCallback(
@@ -88,7 +124,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (auth.currentUser) {
         await firebaseLogOut();
       }
-      const data = await apiRequest<{ token: string; profile: Profile }>(
+      const data = await apiRequest<unknown>(
         '/api/auth/register',
         {
           method: 'POST',
@@ -96,9 +132,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         },
         false,
       );
-      setMemorySessionToken(data.token);
-      setProfile(data.profile);
-      return data.profile;
+      const response = data as { token?: unknown };
+      if (typeof response?.token !== 'string' || !response.token) {
+        throw new Error('Registration response did not include a valid session. Please try again.');
+      }
+      const loadedProfile = profileFromResponse(data, input.fullName);
+      setMemorySessionToken(response.token);
+      setProfile(loadedProfile);
+      return loadedProfile;
     },
     [],
   );
@@ -106,13 +147,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loginWithGoogle = useCallback(async () => {
     setMemorySessionToken(null);
     await signInWithGoogle();
-    const data = await apiRequest<{ profile: Profile }>('/api/auth/me');
-    setProfile(data.profile);
-    return data.profile;
+    const data = await apiRequest<unknown>('/api/auth/me');
+    const firebaseUser = auth.currentUser;
+    const fallbackName = firebaseUser?.displayName?.trim() ||
+      (firebaseUser?.email ? nameFromEmail(firebaseUser.email) : undefined);
+    const loadedProfile = profileFromResponse(data, fallbackName);
+    setProfile(loadedProfile);
+    return loadedProfile;
   }, []);
 
   const updateLocalProfile = useCallback((updated: Profile) => {
-    setProfile(updated);
+    const loadedProfile = profileFromResponse({ profile: updated }, auth.currentUser?.displayName ?? undefined);
+    setProfile(loadedProfile);
   }, []);
 
   const logout = useCallback(async () => {
