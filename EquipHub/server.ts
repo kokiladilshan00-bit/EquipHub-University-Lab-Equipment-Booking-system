@@ -65,6 +65,26 @@ app.use('/api', async (_req: Request, _res: Response, next: NextFunction) => {
     await ensureSeeded();
     next();
   } catch (err) {
+    let cause: unknown = err;
+    for (let depth = 0; depth < 5 && cause; depth += 1) {
+      if (typeof cause !== 'object') break;
+      const pgError = cause as {
+        message?: string;
+        code?: string;
+        detail?: string;
+        schema?: string;
+        table?: string;
+        cause?: unknown;
+      };
+      console.error('Database seed error', {
+        message: pgError.message,
+        code: pgError.code,
+        detail: pgError.detail,
+        schema: pgError.schema,
+        table: pgError.table,
+      });
+      cause = pgError.cause;
+    }
     next(err);
   }
 });
@@ -1501,7 +1521,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`EquipHub server listening on http://0.0.0.0:${PORT}`);
+    console.log(`EquipHub server listening on http://localhost:${PORT}`);
   });
 }
 

@@ -174,12 +174,21 @@ export function AppShell() {
   const sidebarContent = (
     <div className="flex h-full flex-col bg-[#0A192F] text-slate-100">
       <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
-        <Link
-          to={isAdmin ? '/admin' : '/dashboard'}
-          className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
-        >
-          EquipHub
-        </Link>
+        <div className="flex min-w-0 items-center gap-3">
+          <Link
+            to={isAdmin ? '/admin' : '/dashboard'}
+            className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
+          >
+            EquipHub
+          </Link>
+          <span
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2 py-1 text-[10px] font-semibold leading-none text-emerald-300"
+            aria-label="Online"
+          >
+            <span className="online-status-dot h-1.5 w-1.5 rounded-full bg-[#22C55E]" aria-hidden="true" />
+            Online
+          </span>
+        </div>
         <button
           type="button"
           onClick={() => setMobileOpen(false)}
