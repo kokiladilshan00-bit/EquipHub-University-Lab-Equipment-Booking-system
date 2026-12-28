@@ -82,13 +82,8 @@ jobs:
         run: npm ci --legacy-peer-deps
         working-directory: EquipHub
       - name: Bundle local frontend for Windows
-        run: npm run build
+        run: npm run dev:electron -- --prepare-only
         working-directory: EquipHub
-      - name: Copy local frontend into installer
-        run: |
-          New-Item -ItemType Directory -Force web | Out-Null
-          Copy-Item -Path ../EquipHub/dist/* -Destination web -Recurse -Force
-          if (!(Test-Path web/index.html)) { throw 'Bundled frontend is missing' }
       - run: npm ci
       - name: Test account and updater UI in Electron
         run: npm run smoke

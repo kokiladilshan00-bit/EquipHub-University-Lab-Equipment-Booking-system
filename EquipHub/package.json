@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
+    "dev:electron": "node scripts/dev-electron.mjs",
     "build": "npm run build:api && vite build",
     "start": "node --import tsx server.ts",
     "preview": "vite preview",

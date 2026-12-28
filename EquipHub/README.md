@@ -2,7 +2,18 @@
 
 React/Vite frontend, Express API, PostgreSQL (Supabase) and Firebase Google authentication.
 
-## Run locally
+## Run the desktop app from VS Code
+
+From the `EquipHub` directory, run:
+
+```powershell
+npm ci --legacy-peer-deps
+npm run dev:electron
+```
+
+The first command is needed only for a fresh checkout or changed frontend dependencies. The second builds the React UI, stages it in `desktop/web`, installs missing or outdated desktop dependencies and opens Electron using the existing Supabase API. No Vercel deployment, local database connection string or GitHub token is needed. Close Electron and rerun the command after editing the frontend. Actual installer updates are enabled only in the packaged Windows app.
+
+## Run locally (web)
 
 Use Node.js 24 LTS. From the `EquipHub` directory:
 
