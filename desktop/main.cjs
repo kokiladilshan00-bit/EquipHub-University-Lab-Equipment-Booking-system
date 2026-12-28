@@ -1,14 +1,14 @@
 'use strict';
-const { app, BrowserWindow, Menu, dialog, shell, ipcMain, session } = require('electron');
+const { app, BrowserWindow, Menu, dialog, shell, session, protocol, safeStorage } = require('electron');
 const { autoUpdater } = require('electron-updater');
-const { randomBytes, createHash } = require('node:crypto');
-const { setTimeout: delay } = require('node:timers/promises');
 const path = require('node:path');
-const { getAppOrigin, isTrustedUrl, isExternalHttps } = require('./security.cjs');
-const ORIGIN = getAppOrigin(require('./config.json').appUrl);
+const { ORIGIN, isTrustedUrl, isExternalHttps, getApiBase } = require('./security.cjs');
+const { createSessionStore, createHandler } = require('./transport.cjs');
+const config = require('./config.json');
+const base = getApiBase(config.apiUrl);
+protocol.registerSchemesAsPrivileged([{scheme:'equiphub', privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
 
 let mainWindow;
-let googlePending = false;
 let updateChecking = false;
 let updateReady = false;
 
@@ -54,33 +54,6 @@ function createWindow() {
   mainWindow.on('closed', () => { mainWindow = undefined; });
   loadApp();
 }
-
-ipcMain.handle('equiphub:google-sign-in', async (event) => {
-  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame ||
-      !isTrustedUrl(event.senderFrame.url, ORIGIN)) throw new Error('Untrusted sign-in request.');
-  if (googlePending) throw new Error('Sign-in is already in progress.');
-  googlePending = true;
-  try {
-    const verifier = randomBytes(32).toString('hex');
-    const challenge = createHash('sha256').update(verifier).digest('hex');
-    await shell.openExternal(ORIGIN + '/desktop-sign-in#challenge=' + challenge);
-    const deadline = Date.now() + 5 * 60_000;
-    while (Date.now() < deadline) {
-      await delay(2000);
-      if (mainWindow?.isDestroyed() !== false || !isTrustedUrl(mainWindow.webContents.getURL(), ORIGIN)) throw new Error('Sign-in cancelled.');
-      const response = await fetch(ORIGIN + '/api/auth/desktop/exchange', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ verifier }), redirect: 'error', signal: AbortSignal.timeout(10000),
-      });
-      if (response.status === 202) continue;
-      if (!response.ok) throw new Error('Unable to complete sign-in (server status ' + response.status + ').');
-      const data = await response.json();
-      if (typeof data.token !== 'string' || !data.token.startsWith('ehs.')) throw new Error('Invalid server session.');
-      return { token: data.token };
-    }
-    throw new Error('Sign-in expired. Please try again.');
-  } finally { googlePending = false; }
-});
 
 async function checkForUpdates(manual = false) {
   if (!app.isPackaged) {
@@ -136,12 +109,13 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow.focus();
   });
   app.whenReady().then(() => {
+    const store = createSessionStore(path.join(app.getPath('userData'),'session.enc'),safeStorage);
+    protocol.handle('equiphub', createHandler({root:path.join(__dirname,'web'),base,gatewayKey:config.gatewayKey,store}));
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       { label: 'EquipHub', submenu: [
         { label: 'Reload', accelerator: 'Ctrl+R', click: loadApp },
-        { label: 'Open in browser', click: () => void shell.openExternal(ORIGIN) },
         { type: 'separator' },
         { label: 'Check for updates', click: () => void checkForUpdates(true) },
         { label: 'About', click: () => void dialog.showMessageBox({ title: 'EquipHub', message: 'EquipHub ' + app.getVersion() }) },

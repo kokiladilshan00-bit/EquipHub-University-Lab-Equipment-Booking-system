@@ -1,3 +1,4 @@
 {
-  "appUrl": "https://equip-hub-university-lab-equipment.vercel.app"
+  "apiUrl": "https://gqqxlfmamgkjsqbzkslk.supabase.co/functions/v1/equiphub-api",
+  "gatewayKey": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdxcXhsZm1hbWdranNxYnprc2xrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyNjE4MTUsImV4cCI6MjExMjgzNzgxNX0.6NvsBLFRxKJBsouL_Jb2_264fZrTDpY14pp2RLib6ws"
 }

@@ -8,10 +8,13 @@ import * as schema from './schema.ts';
 
 declare const __EQUIPHUB_DATABASE_CA__: string | undefined;
 function databaseConnectionString() {
+  if (process.env.EQUIPHUB_EDGE === 'true') return process.env.SUPABASE_DB_URL;
   return process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_URL_NON_POOLING || process.env.SUPABASE_DB_URL;
 }
 function connectionOptions() {
   const value = databaseConnectionString();
+  // Supabase Edge Runtime provides its own database URL and trusted TLS configuration.
+  if (process.env.EQUIPHUB_EDGE === 'true' && value) return { connectionString: value };
   if (!value) return { connectionString: 'postgresql://localhost/equiphub?connect_timeout=1' };
   const url = new URL(value);
   const local = ['localhost','127.0.0.1','[::1]'].includes(url.hostname);
@@ -45,11 +48,11 @@ export function assertDatabaseConfiguration() {
 
 declare global { var _postgresPool: Pool | undefined; }
 export const createPool = () => {
-  if (!global._postgresPool) {
-    global._postgresPool = new Pool({ ...safeConnectionOptions(), max: 5, connectionTimeoutMillis: 15000 });
-    global._postgresPool.on('error', (err) => console.error('Unexpected idle SQL pool error:', err.message));
+  if (!globalThis._postgresPool) {
+    globalThis._postgresPool = new Pool({ ...safeConnectionOptions(), max: process.env.EQUIPHUB_EDGE === 'true' ? 1 : 5, connectionTimeoutMillis: 15000 });
+    globalThis._postgresPool.on('error', (err) => console.error('Unexpected idle SQL pool error:', err.message));
   }
-  return global._postgresPool;
+  return globalThis._postgresPool;
 };
 const pool = createPool();
 export const db = drizzle(pool, { schema });

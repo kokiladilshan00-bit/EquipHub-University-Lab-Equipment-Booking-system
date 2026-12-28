@@ -1,17 +1,18 @@
-# EquipHub for Windows
+# EquipHub for Windows — Supabase edition
 
-Download the latest `EquipHub-Setup-<version>-x64.exe` from [GitHub Releases](https://github.com/kokiladilshan00-bit/EquipHub-University-Lab-Equipment-Booking-system/releases/latest). Run it and open EquipHub from the Start menu or desktop.
+Download the latest `EquipHub-Setup-<version>-x64.exe` from [GitHub Releases](https://github.com/kokiladilshan00-bit/EquipHub-University-Lab-Equipment-Booking-system/releases/latest). Run the installer, then open EquipHub from the Start menu or desktop.
 
-The desktop shell uses the deployed HTTPS EquipHub application and the same shared university database. Internet access is required. Google sign-in opens the system browser and transfers the approved session using an expiring one-time proof. No password, database credential or GitHub token is shipped with the desktop client.
+The packaged application includes its React frontend. It calls the EquipHub Supabase Edge Function over HTTPS; it does not load the Vercel site. Internet access is required for the shared database and updates. Database credentials remain in Supabase. The gateway key is the legacy public anonymous JWT, **not** a database password or service-role key. The API individually verifies EquipHub sessions and authorization.
 
-- The app checks for public GitHub releases at startup and hourly, downloads newer versions automatically, and installs when the app closes or the user elects to restart.
-- Use **EquipHub → Check for updates** to manually check.
-- The `latest.yml`, installer and blockmap must remain together on each release.
-- Updates and installers are not Authenticode-signed until the owner supplies a Windows code-signing certificate. Windows SmartScreen may warn; verify the GitHub release source.
-- `config.json` points to the repository's existing Vercel deployment. Change it only to a trusted HTTPS EquipHub origin if that deployment changes.
+Sign in with your registered email and password. The Windows account's secure credential encryption protects the session in the main process, not renderer localStorage. Closing and reopening EquipHub restores a still-valid session. Logout revokes the server-side session and removes the local file. Sessions expire after 90 days of inactivity or when revoked by password reset/administrator. Google OAuth is not offered by the packaged desktop app, because its previous external browser redirect depended on Vercel; existing Google-only accounts need an administrator-issued password reset before using the desktop.
+
+- The app checks public GitHub releases on startup and hourly, downloads updates automatically, and installs on exit or chosen restart.
+- Use **EquipHub → Check for updates** to check manually.
+- Preserve the publicly available installer, blockmap and latest.yml together.
+- Installers are unsigned until the project supplies a Windows code-signing certificate; SmartScreen may show a warning. Verify the release source.
 
 ## Maintainer workflow
 
-The **Windows release** GitHub Actions workflow checks TypeScript, tests, and builds the web frontend. For each relevant push to main (or manual Actions run), it packages the Windows x64 installer, then publishes a versioned release using GitHub Actions' own short-lived `github.token` with `contents: write` scoped only to the release job. A personal access token is not needed. Keep the release repository public for anonymous desktop updates. No secrets are required for the release workflow.
+The Windows release workflow verifies TypeScript, builds and tests the app, bundles the frontend within the installer, then publishes versioned releases using the GitHub Actions-provided `github.token`. No personal access token is needed. It does not deploy the API automatically or require a Supabase secret in GitHub.
 
-Local build on Windows: install Node.js 24, run `npm ci` in this directory, then `npm run dist`. The installer and update metadata appear under `release/`.
+The backend source is in `../EquipHub/server.ts` and the Edge adapter in `../EquipHub/supabase`. See the application README for API deployment. On Windows, with Node.js 24, build the frontend in `EquipHub` using `npm ci --legacy-peer-deps && npm run build`, copy its dist directory contents to `desktop/web`, then run `npm ci && npm run dist` inside desktop.

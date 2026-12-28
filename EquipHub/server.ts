@@ -65,7 +65,7 @@ app.use('/api', (req, res, next) => {
 });
 
 // Existing local upload URLs remain readable on a persistent server.
-if (!process.env.VERCEL) app.use('/uploads', express.static(UPLOAD_DIR));
+if (!process.env.VERCEL && process.env.EQUIPHUB_EDGE !== 'true') app.use('/uploads', express.static(UPLOAD_DIR));
 
 app.get('/api/health', async (_req, res) => {
   try {
@@ -189,6 +189,15 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
       throw new HttpError(400, 'Email and password are required.');
     }
 
+    if (cleanEmail.length > 254 || password.length > 1024) throw new HttpError(400, 'Invalid email or password.');
+    const attemptKey = crypto.createHash('sha256').update(cleanEmail).digest('hex');
+    const attempted = await pool.query(
+      `INSERT INTO equiphub_login_attempts(key_hash,attempts,window_start)
+       VALUES ($1,1,NOW()) ON CONFLICT (key_hash) DO UPDATE SET
+       attempts=CASE WHEN equiphub_login_attempts.window_start < NOW()-INTERVAL '10 minutes' THEN 1 ELSE equiphub_login_attempts.attempts+1 END,
+       window_start=CASE WHEN equiphub_login_attempts.window_start < NOW()-INTERVAL '10 minutes' THEN NOW() ELSE equiphub_login_attempts.window_start END
+       RETURNING attempts`, [attemptKey]);
+    if (attempted.rows[0].attempts > 20) throw new HttpError(429, 'Too many login attempts. Please try again in 10 minutes.');
     const [user] = await db
       .select()
       .from(profiles)
@@ -202,6 +211,7 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
       throw new HttpError(403, 'Account has been deactivated by an administrator.');
     }
 
+    await pool.query("DELETE FROM equiphub_login_attempts WHERE key_hash=$1 OR window_start < NOW()-INTERVAL '1 day'", [attemptKey]);
     await issuePersistentSession(req, res, user.id);
     await recordActivity(user.id, 'USER_LOGIN', `${user.fullName} signed in.`);
     res.json({ profile: sanitizeProfile(user) });
@@ -1525,13 +1535,13 @@ app.post('/api/uploads', requireAuth, requireAdmin, async (req: AuthRequest, res
   }
 });
 
-app.get('/api/uploads/:id', async (req, res) => {
+app.get('/api/uploads/:id', requireAuth, async (req, res) => {
   try {
     const id = req.params.id;
     if (!/^[0-9a-f-]{36}$/i.test(id)) { res.sendStatus(404); return; }
     const { rows } = await pool.query('SELECT mime, data FROM equipment_uploads WHERE id = $1', [id]);
     if (!rows[0]) { res.sendStatus(404); return; }
-    res.set({ 'Content-Type': rows[0].mime, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=86400' }).send(rows[0].data);
+    res.set({ 'Content-Type': rows[0].mime, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=86400' }).send(rows[0].data);
   } catch (error) { handleError(res, error, 'Failed to load image.'); }
 });
 
@@ -1598,6 +1608,6 @@ async function startServer() {
   });
 }
 
-if (!process.env.VERCEL && process.env.EQUIPHUB_NO_LISTEN !== 'true') {
+if (!process.env.VERCEL && process.env.EQUIPHUB_NO_LISTEN !== 'true' && process.env.EQUIPHUB_EDGE !== 'true') {
   startServer().catch((error) => { console.error('Server startup failed:', error); process.exitCode = 1; });
 }

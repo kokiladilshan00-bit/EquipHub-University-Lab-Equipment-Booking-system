@@ -4,7 +4,7 @@ import { pool } from '../db/index.ts';
 
 const DAYS = 90;
 const maxAge = DAYS * 24 * 60 * 60 * 1000;
-const production = Boolean(process.env.VERCEL || process.env.NODE_ENV === 'production');
+const production = Boolean(process.env.VERCEL || process.env.EQUIPHUB_EDGE === 'true' || process.env.NODE_ENV === 'production');
 const cookieName = production ? '__Host-equiphub_session' : 'equiphub_session';
 const cookieOptions = { httpOnly: true, secure: production, sameSite: 'strict' as const, path: '/' };
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');

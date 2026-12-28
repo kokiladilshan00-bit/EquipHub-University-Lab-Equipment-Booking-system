@@ -25,3 +25,17 @@ The initial administrator must use the verified Google account specified by `INI
 ## Windows installer and updates
 
 See [Desktop notes](../desktop/README.md) and [GitHub Releases](https://github.com/kokiladilshan00-bit/EquipHub-University-Lab-Equipment-Booking-system/releases/latest).
+
+## Windows desktop (Supabase, no Vercel)
+
+The desktop application bundles the frontend and proxies only EquipHub API requests to the Supabase Edge Function `equiphub-api`. It uses the automatically provisioned `SUPABASE_DB_URL` inside the Edge Runtime. The database password, server signing key, and service-role credentials must never be placed in the desktop or GitHub repository.
+
+To prepare the deployment, run `node scripts/build-edge.mjs` after installing dependencies. Deploy the following to the existing project as function `equiphub-api`, using the Supabase dashboard/CLI or an authorized Supabase connector:
+
+- `supabase/edge-index.ts` as `index.ts`
+- `generated/edge/server.mjs` as `server.mjs`
+- `supabase/deno.json` as `deno.json`
+
+Keep JWT verification enabled. The legacy **public anonymous** key is used only to pass the gateway; the API independently checks the server-managed EquipHub cookie on protected routes. Never substitute a service-role key. The same existing PostgreSQL data is preserved, and migrations are idempotent. Password-based sign-in is rate-limited. The Windows app's session is encrypted with Electron safeStorage.
+
+The previous Vercel/Google web flow is retained as optional legacy web support, but neither is required by the Windows release. Existing Google-only accounts should use administrator-issued password reset codes to set up email/password access.

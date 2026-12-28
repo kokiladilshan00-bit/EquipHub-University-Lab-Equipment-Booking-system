@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, KeyRound, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { useToast } from '../../context/ToastContext.tsx';
-import { apiRequest } from '../../lib/api.ts';
+import { apiRequest, isSupabaseDesktop } from '../../lib/api.ts';
 
 function AuthLayout({
   title,
@@ -122,6 +122,7 @@ export function LoginPage() {
         </div>
       )}
 
+      {!isSupabaseDesktop() && <>
       <button
         type="button"
         onClick={handleGoogleLogin}
@@ -138,6 +139,7 @@ export function LoginPage() {
         <span className="h-px flex-1 bg-slate-200" />
       </div>
 
+      </>}
       <form onSubmit={handleEmailLogin} className="space-y-4">
         <div>
           <label className="block text-xs font-medium text-slate-700">University Email</label>

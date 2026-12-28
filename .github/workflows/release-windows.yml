@@ -48,6 +48,8 @@ jobs:
           cache-dependency-path: EquipHub/package-lock.json
       - run: npm ci --legacy-peer-deps
         working-directory: EquipHub
+      - run: node scripts/build-edge.mjs
+        working-directory: EquipHub
       - run: npm run lint
         working-directory: EquipHub
       - run: npm run build
@@ -76,6 +78,17 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: desktop/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci --legacy-peer-deps
+        working-directory: EquipHub
+      - name: Bundle local frontend for Windows
+        run: npm run build
+        working-directory: EquipHub
+      - name: Copy local frontend into installer
+        run: |
+          New-Item -ItemType Directory -Force web | Out-Null
+          Copy-Item -Path ../EquipHub/dist/* -Destination web -Recurse -Force
+          if (!(Test-Path web/index.html)) { throw 'Bundled frontend is missing' }
       - run: npm ci
       - name: Set monotonically increasing release version
         run: |

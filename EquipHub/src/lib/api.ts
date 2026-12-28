@@ -18,7 +18,10 @@ export class ApiError extends Error {
   }
 }
 
+export const isSupabaseDesktop = () => typeof window !== 'undefined' && window.location.protocol === 'equiphub:';
+
 export async function resolveAuthToken(): Promise<string | null> {
+  if (isSupabaseDesktop()) return null;
   if (memorySessionToken) {
     return memorySessionToken;
   }

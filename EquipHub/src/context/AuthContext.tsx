@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { apiRequest, getMemorySessionToken, setMemorySessionToken } from '../lib/api.ts';
+import { apiRequest, getMemorySessionToken, setMemorySessionToken, isSupabaseDesktop } from '../lib/api.ts';
 import { auth, firebaseLogOut, signInWithGoogle } from '../lib/firebase.ts';
 import type { Profile } from '../types/equipHub.ts';
 
@@ -73,6 +73,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    if (isSupabaseDesktop()) {
+      void refreshProfile().finally(() => { if (active) setLoading(false); });
+      return () => { active = false; };
+    }
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       if (!active) return;
       if (getMemorySessionToken()) {
@@ -92,7 +96,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refreshProfile]);
 
   const loginWithEmail = useCallback(async (email: string, password: string) => {
-    if (auth.currentUser) {
+    if (!isSupabaseDesktop() && auth.currentUser) {
       await firebaseLogOut();
     }
     const data = await apiRequest<unknown>(
@@ -119,7 +123,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       phone: string;
       role: 'student' | 'lecturer';
     }) => {
-      if (auth.currentUser) {
+      if (!isSupabaseDesktop() && auth.currentUser) {
         await firebaseLogOut();
       }
       const data = await apiRequest<unknown>(
@@ -139,6 +143,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const loginWithGoogle = useCallback(async () => {
+    if (isSupabaseDesktop()) throw new Error('Please sign in with your email and password.');
     setMemorySessionToken(null);
     const desktop = (window as Window & { equipHubDesktop?: { googleSignIn: () => Promise<{ token: string }> } }).equipHubDesktop;
     if (desktop) {
@@ -166,7 +171,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await apiRequest('/api/auth/logout', { method: 'POST' }, false);
     setMemorySessionToken(null);
     setProfile(null);
-    if (auth.currentUser) {
+    if (!isSupabaseDesktop() && auth.currentUser) {
       await firebaseLogOut();
     }
   }, []);

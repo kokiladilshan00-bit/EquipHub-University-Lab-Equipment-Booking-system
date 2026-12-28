@@ -1,0 +1,10 @@
+{
+  "imports": {
+    "dotenv/config": "npm:dotenv@17.4.2/config",
+    "express": "npm:express@4.22.3",
+    "pg": "npm:pg@8.23.1",
+    "drizzle-orm": "npm:drizzle-orm@0.45.4",
+    "drizzle-orm/pg-core": "npm:drizzle-orm@0.45.4/pg-core",
+    "drizzle-orm/node-postgres": "npm:drizzle-orm@0.45.4/node-postgres"
+  }
+}
