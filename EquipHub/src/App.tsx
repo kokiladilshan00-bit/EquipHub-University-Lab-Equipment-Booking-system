@@ -2,6 +2,7 @@ import React from 'react';
 import { DesktopSignInPage } from './pages/auth/DesktopSignInPage.tsx';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/layout/AppShell.tsx';
+import { DesktopChrome } from './components/layout/DesktopChrome.tsx';
 import { AccountSettingsPage, SettingsLayout, SettingsIndex } from './pages/shared/SettingsPages.tsx';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import { ToastProvider } from './context/ToastContext.tsx';
@@ -89,6 +90,7 @@ export default function App() {
     <BrowserRouter>
       <ToastProvider>
         <AuthProvider>
+          <DesktopChrome>
           <Routes>
             <Route path="/" element={<RootRedirect />} />
 
@@ -262,6 +264,7 @@ export default function App() {
 
             <Route path="*" element={<RootRedirect />} />
           </Routes>
+          </DesktopChrome>
         </AuthProvider>
       </ToastProvider>
     </BrowserRouter>

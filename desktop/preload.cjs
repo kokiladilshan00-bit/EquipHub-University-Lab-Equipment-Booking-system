@@ -1,8 +1,12 @@
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
-// This bridge is intentionally limited to the installed app's update actions.
+// This bridge exposes only update actions and the native application menu.
 contextBridge.exposeInMainWorld('equipHubDesktop', {
   mode: 'supabase',
+  chrome: {
+    enabled: process.platform === 'win32',
+    showMenu: () => ipcRenderer.invoke('equiphub:window:menu'),
+  },
   updates: {
     get: () => ipcRenderer.invoke('equiphub:updates:get'),
     check: () => ipcRenderer.invoke('equiphub:updates:check'),

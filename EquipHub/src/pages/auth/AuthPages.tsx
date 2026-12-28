@@ -1,77 +1,11 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, KeyRound, Lock, Mail, ShieldCheck } from 'lucide-react';
+import { AlertCircle, ArrowRight, Eye, EyeOff, KeyRound, LoaderCircle, LockKeyhole, Mail, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { useToast } from '../../context/ToastContext.tsx';
 import { apiRequest, isSupabaseDesktop } from '../../lib/api.ts';
 
-function AuthLayout({
-  title,
-  subtitle,
-  children,
-}: {
-  title: string;
-  subtitle: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="min-h-screen bg-[#F8FAFC] lg:grid lg:grid-cols-12">
-      <div className="relative hidden lg:col-span-6 lg:flex lg:flex-col lg:justify-between bg-[#0A192F] p-10 text-white">
-        <div className="flex items-center justify-between">
-          <span className="font-display text-xl font-bold tracking-tight">EquipHub</span>
-          <span className="text-xs font-medium text-slate-300">
-            Central Engineering & Media Lab · LAB-01
-          </span>
-        </div>
-
-        <div className="my-auto py-8">
-          <div className="overflow-hidden rounded-xl border border-white/15">
-            <img
-              src="/src/assets/images/lab_hero_facility_1797266626489.jpg"
-              alt="University engineering and media laboratory"
-              referrerPolicy="no-referrer"
-              className="h-72 w-full object-cover"
-            />
-          </div>
-          <h1 className="mt-8 font-display text-3xl font-bold leading-tight text-white">
-            Precision laboratory equipment scheduling without double bookings.
-          </h1>
-          <p className="mt-3 max-w-lg text-sm leading-relaxed text-slate-300">
-            Browse verified hardware, reserve academic lab slots with automated conflict detection,
-            and track issue, return, and maintenance lifecycles in one centralized system.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-3 gap-6 border-t border-white/15 pt-6 text-xs text-slate-300">
-          <div>
-            <p className="font-display text-base font-semibold text-white">Role-Based</p>
-            <p className="mt-0.5 text-slate-400">Student, Lecturer & Lab Admin</p>
-          </div>
-          <div>
-            <p className="font-display text-base font-semibold text-white">Transactional</p>
-            <p className="mt-0.5 text-slate-400">Overlap-proof PostgreSQL locks</p>
-          </div>
-          <div>
-            <p className="font-display text-base font-semibold text-white">Audited</p>
-            <p className="mt-0.5 text-slate-400">Issue, return & damage logs</p>
-          </div>
-        </div>
-      </div>
-
-      <div className="flex min-h-screen items-center justify-center px-4 py-10 sm:px-8 lg:col-span-6">
-        <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
-          <div className="lg:hidden mb-6 pb-4 border-b border-slate-200 flex items-center justify-between">
-            <span className="font-display text-lg font-bold text-[#0A192F]">EquipHub</span>
-            <span className="text-xs text-slate-500">University Lab Portal</span>
-          </div>
-          <h2 className="font-display text-2xl font-bold text-slate-900">{title}</h2>
-          <p className="mt-1.5 text-sm text-slate-600">{subtitle}</p>
-          <div className="mt-6">{children}</div>
-        </div>
-      </div>
-    </div>
-  );
-}
+import { AuthLayout } from './AuthLayout.tsx';
 
 export function LoginPage() {
   const { loginWithEmail, loginWithGoogle } = useAuth();
@@ -79,26 +13,45 @@ export function LoginPage() {
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const inFlight = useRef(false);
 
-  const handleEmailLogin = async (e: React.FormEvent) => {
+  const handleEmailLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (inFlight.current) return;
     setError('');
+    const errors: { email?: string; password?: string } = {};
+    if (!email.trim()) errors.email = 'Enter your email address.';
+    else if (emailRef.current?.validity.typeMismatch) errors.email = 'Enter a valid email address.';
+    if (!password) errors.password = 'Enter your password.';
+    setFieldErrors(errors);
+    if (errors.email || errors.password) {
+      (errors.email ? emailRef : passwordRef).current?.focus();
+      return;
+    }
+    inFlight.current = true;
     setSubmitting(true);
     try {
-      const profile = await loginWithEmail(email, password);
+      const profile = await loginWithEmail(email.trim(), password);
       pushToast(`Welcome back, ${profile.fullName}`, 'success');
       navigate(profile.role === 'admin' ? '/admin' : '/dashboard');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in.');
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   };
 
   const handleGoogleLogin = async () => {
+    if (inFlight.current) return;
     setError('');
+    inFlight.current = true;
     setSubmitting(true);
     try {
       const profile = await loginWithGoogle();
@@ -107,91 +60,65 @@ export function LoginPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Google sign-in failed.');
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   };
 
   return (
-    <AuthLayout
-      title="Sign in to EquipHub"
-      subtitle="Access your university laboratory dashboard, reservations, and notifications."
-    >
-      {error && (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
-          {error}
-        </div>
-      )}
+    <AuthLayout title="Welcome back" eyebrow="Welcome to EquipHub"
+      subtitle="Sign in to access your laboratory bookings, equipment and account.">
+      {error && <div className="auth-alert" role="alert"><AlertCircle size={17} aria-hidden="true" /><span>{error}</span></div>}
 
       {!isSupabaseDesktop() && <>
-      <button
-        type="button"
-        onClick={handleGoogleLogin}
-        disabled={submitting}
-        className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors disabled:opacity-50"
-      >
-        <ShieldCheck className="h-4 w-4 text-[#1D4ED8]" />
-        <span>Continue with University Google Account</span>
-      </button>
-
-      <div className="my-5 flex items-center gap-3 text-xs text-slate-400">
-        <span className="h-px flex-1 bg-slate-200" />
-        <span>or sign in with email</span>
-        <span className="h-px flex-1 bg-slate-200" />
-      </div>
-
-      </>}
-      <form onSubmit={handleEmailLogin} className="space-y-4">
-        <div>
-          <label className="block text-xs font-medium text-slate-700">University Email</label>
-          <div className="relative mt-1">
-            <Mail className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@university.edu"
-              className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm focus:border-[#1D4ED8] focus:outline-none"
-            />
-          </div>
-        </div>
-
-        <div>
-          <div className="flex items-center justify-between">
-            <label className="block text-xs font-medium text-slate-700">Password</label>
-            <Link to="/forgot-password" className="text-xs font-medium text-[#1D4ED8] hover:underline">
-              Forgot password?
-            </Link>
-          </div>
-          <div className="relative mt-1">
-            <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-            <input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter your password"
-              className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm focus:border-[#1D4ED8] focus:outline-none"
-            />
-          </div>
-        </div>
-
-        <button
-          type="submit"
-          disabled={submitting}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0A192F] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#17315A] transition-colors disabled:opacity-50"
-        >
-          <span>{submitting ? 'Signing in...' : 'Sign In'}</span>
-          <ArrowRight className="h-4 w-4" />
+        <button type="button" className="auth-google" onClick={handleGoogleLogin} disabled={submitting}>
+          <ShieldCheck className="size-4 text-[#2563EB]" aria-hidden="true" />
+          Continue with University Google Account
         </button>
-      </form>
+        <div className="auth-divider">or sign in with email</div>
+      </>}
 
-      <p className="mt-6 text-center text-xs text-slate-600">
-        New student or lecturer?{' '}
-        <Link to="/register" className="font-semibold text-[#1D4ED8] hover:underline">
-          Create a university account
-        </Link>
-      </p>
+      <form onSubmit={handleEmailLogin} noValidate aria-busy={submitting} className="auth-login-form">
+        <div className="auth-field">
+          <label className="auth-field-label" htmlFor="login-email">University Email</label>
+          <div className="auth-input-wrap">
+            <Mail className="auth-input-icon" size={18} aria-hidden="true" />
+            <input id="login-email" name="email" ref={emailRef} type="email" required autoComplete="username"
+              autoCapitalize="none" spellCheck={false} disabled={submitting} value={email}
+              onChange={e => { setEmail(e.target.value); setFieldErrors(previous => ({ ...previous, email: undefined })); setError(''); }}
+              aria-invalid={Boolean(fieldErrors.email)} aria-describedby={fieldErrors.email ? 'login-email-error' : undefined}
+              placeholder="name@university.edu" className="auth-input" />
+          </div>
+          {fieldErrors.email && <p id="login-email-error" role="alert" className="auth-field-error">{fieldErrors.email}</p>}
+        </div>
+        <div className="auth-field">
+          <div className="auth-label-row">
+            <label className="auth-field-label" htmlFor="login-password">Password</label>
+            <Link to="/forgot-password" className="auth-link">Forgot password?</Link>
+          </div>
+          <div className="auth-input-wrap">
+            <LockKeyhole className="auth-input-icon" size={18} aria-hidden="true" />
+            <input id="login-password" name="password" ref={passwordRef} type={passwordVisible ? 'text' : 'password'}
+              required autoComplete="current-password" disabled={submitting} value={password}
+              onChange={e => { setPassword(e.target.value); setFieldErrors(previous => ({ ...previous, password: undefined })); setError(''); }}
+              aria-invalid={Boolean(fieldErrors.password)} aria-describedby={fieldErrors.password ? 'login-password-error' : undefined}
+              placeholder="Enter your password" className="auth-input auth-input--password" />
+            <button type="button" className="auth-password-toggle" disabled={submitting}
+              aria-label={passwordVisible ? 'Hide password' : 'Show password'} aria-controls="login-password" aria-pressed={passwordVisible}
+              onClick={() => setPasswordVisible(visible => !visible)}>
+              {passwordVisible ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
+            </button>
+          </div>
+          {fieldErrors.password && <p id="login-password-error" role="alert" className="auth-field-error">{fieldErrors.password}</p>}
+        </div>
+        <button type="submit" className="auth-primary" disabled={submitting}>
+          {submitting ? <LoaderCircle size={18} aria-hidden="true" className="auth-spinner" /> : null}
+          <span>{submitting ? 'Signing in…' : 'Sign In'}</span>
+          {!submitting && <ArrowRight size={18} aria-hidden="true" />}
+        </button>
+        <span className="sr-only" role="status">{submitting ? 'Signing in, please wait.' : ''}</span>
+      </form>
+      <p className="auth-create">New to EquipHub?{' '}<Link to="/register" className="auth-link">Create account</Link></p>
     </AuthLayout>
   );
 }
@@ -246,11 +173,12 @@ export function RegisterPage() {
 
   return (
     <AuthLayout
-      title="Register University Account"
+      title="Create your account"
+      wide
       subtitle="Students and lecturers can register here. Administrator access is provisioned separately."
     >
       {error && (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
+        <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
           {error}
         </div>
       )}
@@ -263,6 +191,7 @@ export function RegisterPage() {
               <button
                 key={r}
                 type="button"
+                aria-pressed={form.role === r}
                 onClick={() => setForm((f) => ({ ...f, role: r }))}
                 className={`rounded-lg border px-3 py-2 text-sm font-medium capitalize transition-colors ${
                   form.role === r
@@ -278,22 +207,22 @@ export function RegisterPage() {
 
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
           <div>
-            <label className="block text-xs font-medium text-slate-700">Full Name</label>
+            <label htmlFor="register-fullName" className="block text-xs font-medium text-slate-700">Full Name</label>
             <input
               type="text"
               required
-              value={form.fullName}
+              id="register-fullName" name="fullName" value={form.fullName}
               onChange={(e) => setForm((f) => ({ ...f, fullName: e.target.value }))}
               placeholder="Kavindu Jayasinghe"
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700">Registration No.</label>
+            <label htmlFor="register-registrationNo" className="block text-xs font-medium text-slate-700">Registration No.</label>
             <input
               type="text"
               required
-              value={form.registrationNo}
+              id="register-registrationNo" name="registrationNo" value={form.registrationNo}
               onChange={(e) => setForm((f) => ({ ...f, registrationNo: e.target.value }))}
               placeholder={form.role === 'lecturer' ? 'LEC/EE/024' : 'ENG/2024/0120'}
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono focus:border-[#1D4ED8] focus:outline-none"
@@ -302,11 +231,11 @@ export function RegisterPage() {
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-700">University Email</label>
+          <label htmlFor="register-email" className="block text-xs font-medium text-slate-700">University Email</label>
           <input
             type="email"
             required
-            value={form.email}
+            id="register-email" name="email" value={form.email}
             onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
             placeholder="name@university.edu"
             className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none"
@@ -315,20 +244,20 @@ export function RegisterPage() {
 
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
           <div>
-            <label className="block text-xs font-medium text-slate-700">Department</label>
+            <label htmlFor="register-department" className="block text-xs font-medium text-slate-700">Department</label>
             <input
               type="text"
               required
-              value={form.department}
+              id="register-department" name="department" value={form.department}
               onChange={(e) => setForm((f) => ({ ...f, department: e.target.value }))}
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700">Phone Number</label>
+            <label htmlFor="register-phone" className="block text-xs font-medium text-slate-700">Phone Number</label>
             <input
               type="tel"
-              value={form.phone}
+              id="register-phone" name="phone" value={form.phone}
               onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
               placeholder="+94 77 123 4567"
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none"
@@ -338,23 +267,23 @@ export function RegisterPage() {
 
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
           <div>
-            <label className="block text-xs font-medium text-slate-700">Password</label>
+            <label htmlFor="register-password" className="block text-xs font-medium text-slate-700">Password</label>
             <input
               type="password"
               required
               minLength={8}
-              value={form.password}
+              id="register-password" name="password" value={form.password}
               onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
               placeholder="Min. 8 characters"
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700">Confirm Password</label>
+            <label htmlFor="register-confirmPassword" className="block text-xs font-medium text-slate-700">Confirm Password</label>
             <input
               type="password"
               required
-              value={form.confirmPassword}
+              id="register-confirmPassword" name="confirmPassword" value={form.confirmPassword}
               onChange={(e) => setForm((f) => ({ ...f, confirmPassword: e.target.value }))}
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none"
             />
@@ -364,7 +293,7 @@ export function RegisterPage() {
         <button
           type="submit"
           disabled={submitting}
-          className="mt-2 w-full rounded-lg bg-[#1D4ED8] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1E40AF] transition-colors disabled:opacity-50"
+          className="mt-2 w-full rounded-lg bg-[#2563EB] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1E40AF] transition-colors disabled:opacity-50"
         >
           {submitting ? 'Creating Account...' : 'Create Account'}
         </button>
@@ -382,9 +311,9 @@ export function RegisterPage() {
 
 export function ForgotPasswordPage() {
   return (
-    <AuthLayout title="Forgot Password" subtitle="Reset your EquipHub account password securely.">
+    <AuthLayout title="Forgot password" subtitle="Reset your EquipHub account password securely.">
       <p className="text-sm text-slate-700 mb-5">Contact the lab administrator with your university ID. After verifying your identity, they will give you a one-time reset code. Google users should recover their Google account directly.</p>
-      <Link to="/reset-password" className="block rounded-lg bg-[#0A192F] px-4 py-2.5 text-center text-sm font-semibold text-white">Enter reset code</Link>
+      <Link to="/reset-password" className="block rounded-lg bg-[#2563EB] px-4 py-2.5 text-center text-sm font-semibold text-white">Enter reset code</Link>
       <Link to="/login" className="mt-4 block text-center text-sm font-medium text-[#1D4ED8]">Back to sign in</Link>
     </AuthLayout>
   );
@@ -432,47 +361,47 @@ export function ResetPasswordPage() {
 
   return (
     <AuthLayout
-      title="Reset Password"
+      title="Reset password"
       subtitle="Enter your new password below to restore access to your account."
     >
       {error && (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
+        <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
           {error}
         </div>
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label className="block text-xs font-medium text-slate-700">Reset Token</label>
+          <label htmlFor="reset-token" className="block text-xs font-medium text-slate-700">Reset Token</label>
           <div className="relative mt-1">
             <KeyRound className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <input
               type="text"
               required
-              value={token}
+              id="reset-token" name="token" value={token}
               onChange={(e) => setToken(e.target.value)}
               className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm font-mono focus:border-[#1D4ED8] focus:outline-none"
             />
           </div>
         </div>
         <div>
-          <label className="block text-xs font-medium text-slate-700">New Password</label>
+          <label htmlFor="reset-newPassword" className="block text-xs font-medium text-slate-700">New Password</label>
           <input
             type="password"
             required
             minLength={8}
-            value={newPassword}
+            id="reset-newPassword" name="newPassword" value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
             placeholder="Minimum 8 characters"
             className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none"
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-slate-700">Confirm New Password</label>
+          <label htmlFor="reset-confirmPassword" className="block text-xs font-medium text-slate-700">Confirm New Password</label>
           <input
             type="password"
             required
-            value={confirmPassword}
+            id="reset-confirmPassword" name="confirmPassword" value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
             className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none"
           />
@@ -480,7 +409,7 @@ export function ResetPasswordPage() {
         <button
           type="submit"
           disabled={loading}
-          className="w-full rounded-lg bg-[#1D4ED8] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+          className="w-full rounded-lg bg-[#2563EB] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
         >
           {loading ? 'Updating Password...' : 'Update Password'}
         </button>

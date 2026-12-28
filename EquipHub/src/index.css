@@ -56,3 +56,61 @@
     color: #000000 !important;
   }
 }
+
+/* Native Windows caption buttons occupy the right-hand overlay area. */
+.desktop-frame {
+  --equip-titlebar-height: max(40px, env(titlebar-area-height, 40px));
+  --app-viewport-height: calc(100dvh - var(--equip-titlebar-height));
+  display: grid;
+  grid-template-rows: var(--equip-titlebar-height) minmax(0, 1fr);
+  height: 100dvh;
+  overflow: hidden;
+}
+.desktop-titlebar {
+  position: relative;
+  z-index: 100;
+  background: #F8FAFC;
+  border-bottom: 1px solid #E2E8F0;
+  color: #0B1526;
+  font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
+  user-select: none;
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+.desktop-titlebar-safe {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: env(titlebar-area-x, 0px);
+  width: env(titlebar-area-width, calc(100% - 152px));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 8px;
+  overflow: hidden;
+}
+.desktop-menu-button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  color: #334155;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.desktop-menu-button:hover { background: #E2E8F0; }
+.desktop-menu-button:focus-visible { outline: 2px solid #2563EB; outline-offset: -2px; }
+.desktop-titlebar-name { font-size: 12px; font-weight: 700; white-space: nowrap; }
+.desktop-titlebar-divider { width: 1px; height: 16px; background: #CBD5E1; margin-inline: 4px; flex: none; }
+.desktop-titlebar-workspace { font-size: 11px; color: #64748B; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.desktop-viewport { min-width: 0; min-height: 0; overflow: auto; }
+.desktop-viewport .min-h-screen { min-height: var(--app-viewport-height); }
+@media (max-width: 480px) {
+  .desktop-titlebar-workspace, .desktop-titlebar-divider { display: none; }
+}
+@media print {
+  .desktop-frame { display: block; height: auto; overflow: visible; }
+  .desktop-viewport { overflow: visible; }
+}

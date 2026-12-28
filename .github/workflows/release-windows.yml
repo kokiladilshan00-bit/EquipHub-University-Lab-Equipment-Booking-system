@@ -85,9 +85,14 @@ jobs:
         run: npm run dev:electron -- --prepare-only
         working-directory: EquipHub
       - run: npm ci
-      - name: Test account and updater UI in Electron
+      - name: Test login, responsive layout and updater UI in Electron
         run: npm run smoke
         timeout-minutes: 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EquipHub-login-previews
+          path: desktop/test-screenshots/*.png
+          if-no-files-found: error
       - name: Set monotonically increasing release version
         run: |
           $version = "1.0.${{ github.run_number }}"

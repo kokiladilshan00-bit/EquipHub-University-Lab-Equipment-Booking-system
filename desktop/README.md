@@ -22,3 +22,11 @@ The backend source is in `../EquipHub/server.ts` and the Edge adapter in `../Equ
 The development app keeps its profile and browser cache separate from the installed app. On Windows, they live under `%LOCALAPPDATA%\EquipHub-Development` (or the per-user app-data directory if needed). The development login is independent of the installed app and persists across subsequent development launches. Windows source previews use software rendering by default; set `$env:EQUIPHUB_DEV_HARDWARE_ACCELERATION = '1'` before running the development command only if testing GPU rendering.
 
 If the terminal says another development window is running, switch to it or close it normally and retry. If Chromium reports an access-denied cache message but the window opens, that message alone does not mean the app failed. Do not run VS Code as administrator or wipe saved session files just to fix a cache warning. Use Node.js 24 LTS to match the tested project engine. Review dependency audit findings separately; avoid forced upgrades that can break the installer.
+
+## Login and native window chrome
+
+The authorization screens use a 52/48 split layout on wider windows and a single-column form on compact windows, with bundled Inter fonts and the original illustrative laboratory photograph. The University of Vavuniya text identifies the academic project; the photograph is not asserted to depict the university's actual facilities.
+
+The Windows title bar uses Electron's native window-controls overlay rather than simulated minimize, maximize, or close buttons. Drag the empty top strip to move the window; open the application menu with the left menu button or Alt. The native menu retains Reload, Check for updates, About, Quit and Edit. Login's footer displays the real desktop version and uses the existing updater; no release checks are simulated in production.
+
+Windows CI tests the actual Electron renderer and captures desktop and compact login previews in the `EquipHub-login-previews` Actions artifact. Its API/update fixtures are isolated to the smoke test; the production app continues to use Supabase.

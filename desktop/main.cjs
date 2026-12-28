@@ -13,6 +13,7 @@ const path = require('node:path');
 const { ORIGIN, isTrustedUrl, isExternalHttps, getApiBase, isTrustedUpdaterSender } = require('./security.cjs');
 const { createUpdateController, UPDATE_INTERVAL_MS } = require('./updates.cjs');
 const { createSessionStore, createHandler } = require('./transport.cjs');
+const { desktopWindowChrome } = require('./window-options.cjs');
 const config = require('./config.json');
 const base = getApiBase(config.apiUrl);
 protocol.registerSchemesAsPrivileged([{scheme:'equiphub', privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
@@ -27,7 +28,8 @@ function loadApp() {
 function createWindow() {
   mainWindow = new BrowserWindow({
     title: 'EquipHub',
-    width: 1280, height: 850, minWidth: 800, minHeight: 600,
+    ...desktopWindowChrome(),
+    width: 1280, height: 850, minWidth: 720, minHeight: 540,
     backgroundColor: '#f8fafc', show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -101,8 +103,12 @@ function setupUpdater() {
 }
 
 function openUpdateSettings() {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.loadURL(ORIGIN + '/settings/account').catch(console.error);
+  if (mainWindow && !mainWindow.isDestroyed() && isTrustedUrl(mainWindow.webContents.getURL())) {
+    const current = new URL(mainWindow.webContents.getURL()).pathname;
+    // Signed-out users can use the real updater without being sent to a protected route.
+    if (!['/', '/login', '/register', '/forgot-password', '/reset-password', '/desktop-sign-in'].includes(current)) {
+      mainWindow.loadURL(ORIGIN + '/settings/account').catch(console.error);
+    }
   }
   void updates?.check();
 }
@@ -131,6 +137,10 @@ if (!app.requestSingleInstanceLock()) {
       ] },
       { role: 'editMenu' },
     ]));
+    ipcMain.handle('equiphub:window:menu', event => {
+      if (!isTrustedUpdaterSender(event, mainWindow)) throw new Error('Untrusted menu request.');
+      Menu.getApplicationMenu()?.popup({ window: mainWindow, x: 8, y: 40 });
+    });
     setupUpdater();
     createWindow();
   }).catch((error) => { console.error('[EquipHub] Startup failed:', error); app.exit(1); });
