@@ -2,7 +2,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
   try {
-    const { default: app } = await import('../generated/server.mjs');
+    const loaded = await import('../generated/server.cjs');
+    const app = typeof loaded.default === 'function' ? loaded.default : loaded.default.default;
+    if (typeof app !== 'function') throw new Error('Compiled Express handler was not found.');
     const url = new URL(req.url ?? '/', 'http://localhost');
     const route = url.searchParams.get('__equip_path');
     if (route !== null) {
