@@ -20,7 +20,7 @@ Keep Vercel's root directory set to `EquipHub`. Its Vite build serves the SPA an
 
 Check `/api/health` for JSON with `ok: true`. A 503 indicates a missing/unreachable database or migration error; inspect the Vercel function logs. Never embed database passwords or service credentials in the desktop installer or a `VITE_*` variable.
 
-The initial administrator must use the verified Google account specified by `INITIAL_ADMIN_EMAIL` (existing owner email is the default). Email/password registration cannot claim that address. One-time password reset codes are issued by an authenticated admin after identity verification. Uploaded equipment images are stored in PostgreSQL so serverless restarts do not erase them.
+The initial administrator must use the verified Google account specified by `INITIAL_ADMIN_EMAIL` (existing owner email is the default). Email/password registration cannot claim that address. Sessions are saved in an HTTPS-only, HttpOnly cookie (90-day rolling inactivity expiration) and revoked at logout. One-time password reset codes are issued by an authenticated admin after identity verification. Uploaded equipment images are stored in PostgreSQL so serverless restarts do not erase them.
 
 ## Windows installer and updates
 

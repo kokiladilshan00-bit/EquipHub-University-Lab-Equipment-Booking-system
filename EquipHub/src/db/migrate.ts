@@ -6,7 +6,7 @@ import path from 'node:path';
 import { pool, assertDatabaseConfiguration } from './index.ts';
 
 declare const __EQUIPHUB_MIGRATIONS__: Record<string, string> | undefined;
-const files = ['001_equip_hub_schema.sql', '002_auth_and_uploads.sql', '003_desktop_auth.sql', '004_session_secret.sql'];
+const files = ['001_equip_hub_schema.sql', '002_auth_and_uploads.sql', '003_desktop_auth.sql', '004_session_secret.sql', '005_persistent_sessions.sql'];
 let ready: Promise<void> | undefined;
 
 async function migrate(): Promise<void> {

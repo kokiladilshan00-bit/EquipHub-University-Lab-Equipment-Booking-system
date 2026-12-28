@@ -81,7 +81,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setMemorySessionToken(null);
         await refreshProfile();
       } else {
-        setProfile((prev) => (prev && !prev.firebaseUid ? prev : null));
+        await refreshProfile();
       }
       if (active) setLoading(false);
     });
@@ -103,12 +103,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
       false,
     );
-    const response = data as { token?: unknown };
-    if (typeof response?.token !== 'string' || !response.token) {
-      throw new Error('Sign-in response did not include a valid session. Please try again.');
-    }
     const loadedProfile = profileFromResponse(data, nameFromEmail(email));
-    setMemorySessionToken(response.token);
+    setMemorySessionToken(null);
     setProfile(loadedProfile);
     return loadedProfile;
   }, []);
@@ -134,12 +130,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         },
         false,
       );
-      const response = data as { token?: unknown };
-      if (typeof response?.token !== 'string' || !response.token) {
-        throw new Error('Registration response did not include a valid session. Please try again.');
-      }
       const loadedProfile = profileFromResponse(data, input.fullName);
-      setMemorySessionToken(response.token);
+      setMemorySessionToken(null);
       setProfile(loadedProfile);
       return loadedProfile;
     },
@@ -155,7 +147,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } else {
       await signInWithGoogle();
     }
-    const data = await apiRequest<unknown>('/api/auth/me');
+    const data = await apiRequest<unknown>('/api/auth/remember', { method: 'POST' });
+    setMemorySessionToken(null);
     const firebaseUser = auth.currentUser;
     const fallbackName = firebaseUser?.displayName?.trim() ||
       (firebaseUser?.email ? nameFromEmail(firebaseUser.email) : undefined);
@@ -170,6 +163,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    await apiRequest('/api/auth/logout', { method: 'POST' }, false);
     setMemorySessionToken(null);
     setProfile(null);
     if (auth.currentUser) {

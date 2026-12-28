@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const names = ['001_equip_hub_schema.sql', '002_auth_and_uploads.sql', '003_desktop_auth.sql', '004_session_secret.sql'];
+const names = ['001_equip_hub_schema.sql', '002_auth_and_uploads.sql', '003_desktop_auth.sql', '004_session_secret.sql', '005_persistent_sessions.sql'];
 const migrations = Object.fromEntries(await Promise.all(names.map(async name => [name, await readFile(path.join(root, 'sql/migrations', name), 'utf8')])));
 const certificate = await readFile(path.join(root, 'src/db/prod-ca-2021.crt'), 'utf8');
 await mkdir(path.join(root, 'generated'), { recursive: true });

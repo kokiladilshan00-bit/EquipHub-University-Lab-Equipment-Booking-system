@@ -24,17 +24,15 @@ CREATE INDEX IF NOT EXISTS idx_notifications_user_read ON notifications(user_id,
 CREATE INDEX IF NOT EXISTS idx_password_resets_profile ON password_resets(profile_id);
 CREATE INDEX IF NOT EXISTS idx_activity_logs_created ON activity_logs(created_at);
 
--- The Express API is the only intended data access layer. Supabase public
--- anon/authenticated roles must not access lab records and password hashes.
-DO $$
-DECLARE tab text; role_name text;
-BEGIN
-  FOREACH tab IN ARRAY ARRAY['profiles','categories','equipment','bookings','booking_approvals','equipment_issues','equipment_returns','damage_reports','notifications','activity_logs','lab_settings','password_resets','equipment_uploads'] LOOP
-    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', tab);
-    FOREACH role_name IN ARRAY ARRAY['anon','authenticated'] LOOP
-      IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
-        EXECUTE format('REVOKE ALL ON TABLE public.%I FROM %I', tab, role_name);
-      END IF;
-    END LOOP;
-  END LOOP;
+-- Protect only the newly introduced private tables. Existing project ACLs are
+-- deliberately preserved; the connected database already has RLS enabled.
+ALTER TABLE password_resets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE equipment_uploads ENABLE ROW LEVEL SECURITY;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    REVOKE ALL ON password_resets, equipment_uploads FROM anon;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    REVOKE ALL ON password_resets, equipment_uploads FROM authenticated;
+  END IF;
 END $$;

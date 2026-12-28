@@ -3,7 +3,8 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { profiles } from '../db/schema.ts';
 import { verifySessionToken } from '../lib/auth-crypto.ts';
-import { adminAuth } from '../lib/firebase-admin.ts';
+import { verifyFirebaseIdToken } from '../lib/firebase-admin.ts';
+import { resolvePersistentSession } from '../lib/persistent-session.ts';
 
 export const INITIAL_ADMIN_EMAIL = (process.env.INITIAL_ADMIN_EMAIL || 'kokiladilshan.00@gmail.com').trim().toLowerCase();
 
@@ -66,6 +67,7 @@ export async function syncFirebaseProfile(params: {
   if (byEmail[0]) {
     if (byEmail[0].firebaseUid === params.uid) return sanitizeProfile(byEmail[0]);
     if (byEmail[0].firebaseUid) throw new Error('Account already linked.');
+    if (byEmail[0].role === 'admin' && !isInitialAdmin) throw new Error('Use the local administrator sign-in method.');
     const [linked] = await db
       .update(profiles)
       .set({
@@ -102,18 +104,17 @@ export const requireAuth = async (
   next: NextFunction,
 ): Promise<void> => {
   const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    res.status(401).json({ error: 'Unauthorized: Missing authentication token' });
-    return;
-  }
-
-  const token = authHeader.slice('Bearer '.length).trim();
-  if (!token) {
-    res.status(401).json({ error: 'Unauthorized: Empty authentication token' });
-    return;
-  }
-
+  const token = authHeader?.startsWith('Bearer ') ? authHeader.slice('Bearer '.length).trim() : null;
   try {
+    if (!token) {
+      const profileId = await resolvePersistentSession(req, res);
+      if (!profileId) { res.status(401).json({ error: 'Please sign in to continue.' }); return; }
+      const [row] = await db.select().from(profiles).where(eq(profiles.id, profileId)).limit(1);
+      if (!row || row.accountStatus !== 'active') { res.status(403).json({ error: 'Account unavailable.' }); return; }
+      req.profile = sanitizeProfile(row);
+      next();
+      return;
+    }
     if (token.startsWith('ehs.')) {
       const payload = verifySessionToken(token);
       if (!payload) {
@@ -138,7 +139,7 @@ export const requireAuth = async (
       return;
     }
 
-    const decoded = await adminAuth.verifyIdToken(token);
+    const decoded = await verifyFirebaseIdToken(token);
     const email = decoded.email;
     if (!email || decoded.email_verified !== true) {
       res.status(401).json({ error: 'Unauthorized: Verified account email is required' });

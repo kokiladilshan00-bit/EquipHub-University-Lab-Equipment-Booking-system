@@ -15,12 +15,12 @@ test('fresh database, authentication, overlap constraint and booking approval', 
   await once(server, 'listening');
   const port = (server.address() as { port: number }).port;
   const base = `http://127.0.0.1:${port}`;
-  const call = async (path: string, method = 'GET', body?: unknown, token?: string) => {
+  const call = async (path: string, method = 'GET', body?: unknown, token?: string, cookie?: string) => {
     const response = await fetch(base + path, {
-      method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(cookie ? { Cookie: cookie } : {}) },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
-    return { status: response.status, data: await response.json() };
+    return { status: response.status, data: await response.json(), cookie: response.headers.get('set-cookie')?.split(';')[0] };
   };
   const id = randomUUID();
   try {
@@ -30,8 +30,11 @@ test('fresh database, authentication, overlap constraint and booking approval', 
     const password = 'test-password-123';
     const registered = await call('/api/auth/register', 'POST', { email, password, fullName: 'Test Student', registrationNo: id, department: 'ICT', role: 'student' });
     assert.equal(registered.status, 201);
-    assert.equal((await call('/api/auth/login', 'POST', { email, password })).status, 200);
-    assert.equal((await call('/api/auth/me', 'GET', undefined, registered.data.token)).data.profile.email, email);
+    assert.ok(registered.cookie);
+    const login = await call('/api/auth/login', 'POST', { email, password });
+    assert.equal(login.status, 200);
+    assert.ok(login.cookie);
+    assert.equal((await call('/api/auth/me', 'GET', undefined, undefined, login.cookie)).data.profile.email, email);
     const reset = await call('/api/auth/forgot-password', 'POST', { email, registrationNo: id });
     assert.equal(reset.data.resetToken, undefined);
     const admin = (await pool.query("INSERT INTO profiles(full_name,email,registration_no,department,role) VALUES ('Test Admin',$1,'ADM','ICT','admin') RETURNING id", [`admin-${id}@example.test`])).rows[0].id;
@@ -41,14 +44,16 @@ test('fresh database, authentication, overlap constraint and booking approval', 
     const start = new Date(Date.now() + 3600000);
     const end = new Date(start.getTime() + 3600000);
     const body = { equipmentId: equipment, startDatetime: start.toISOString(), endDatetime: end.toISOString(), purpose: 'Integration test' };
-    const first = await call('/api/bookings','POST',body,registered.data.token);
-    const second = await call('/api/bookings','POST',body,registered.data.token);
+    const first = await call('/api/bookings','POST',body,undefined, login.cookie);
+    const second = await call('/api/bookings','POST',body,undefined, login.cookie);
     assert.equal(first.status, 201);
     assert.equal(second.status, 201);
     assert.equal((await call(`/api/bookings/${first.data.booking.id}/decision`,'POST',{decision:'approved'},adminToken)).status, 200);
     assert.equal((await call(`/api/bookings/${second.data.booking.id}/decision`,'POST',{decision:'approved'},adminToken)).status, 409);
     await assert.rejects(pool.query("UPDATE bookings SET status='approved' WHERE id=$1",[second.data.booking.id]), { code: '23P01' });
-    assert.equal((await call('/api/bookings','POST',{...body,startDatetime:end.toISOString(),endDatetime:new Date(end.getTime()+3600000).toISOString()},registered.data.token)).status, 201);
+    assert.equal((await call('/api/bookings','POST',{...body,startDatetime:end.toISOString(),endDatetime:new Date(end.getTime()+3600000).toISOString()},undefined, login.cookie)).status, 201);
+    assert.equal((await call('/api/auth/logout','POST',undefined,undefined,login.cookie)).status, 200);
+    assert.equal((await call('/api/auth/me','GET',undefined,undefined,login.cookie)).status, 401);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await pool.end();

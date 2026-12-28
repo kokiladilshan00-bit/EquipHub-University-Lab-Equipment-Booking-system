@@ -37,16 +37,13 @@ export async function apiRequest<T>(
   const headers = new Headers(options.headers);
   if (requireToken) {
     const token = await resolveAuthToken();
-    if (!token) {
-      throw new ApiError(401, 'Please sign in to continue.');
-    }
-    headers.set('Authorization', `Bearer ${token}`);
+    if (token) headers.set('Authorization', `Bearer ${token}`);
   }
   if (typeof options.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const response = await fetch(path, { ...options, headers });
+  const response = await fetch(path, { ...options, headers, credentials: 'same-origin' });
   const text = await response.text();
   let parsed: Record<string, unknown> = {};
   if (text) {

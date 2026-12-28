@@ -2,9 +2,10 @@ import 'dotenv/config';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { and, count, desc, eq, gt, ilike, inArray, isNull, lt, ne, or } from 'drizzle-orm';
+import { and, count, desc, eq, gt, ilike, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { db, pool } from './src/db/index.ts';
 import { ensureSchema } from './src/db/migrate.ts';
+import { issuePersistentSession, removePersistentSession } from './src/lib/persistent-session.ts';
 import {
   activityLogs,
   bookingApprovals,
@@ -53,6 +54,15 @@ const UPLOAD_DIR = path.resolve(process.cwd(), 'public', 'uploads');
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '5mb' }));
+app.use('/api', (req, res, next) => {
+  const origin = req.headers.origin;
+  const host = req.headers.host;
+  if (!['GET','HEAD','OPTIONS'].includes(req.method) && origin && host) {
+    try { if (new URL(origin).host !== host) { res.status(403).json({ error: 'Cross-origin request denied.' }); return; } }
+    catch { res.status(403).json({ error: 'Invalid origin.' }); return; }
+  }
+  next();
+});
 
 // Existing local upload URLs remain readable on a persistent server.
 if (!process.env.VERCEL) app.use('/uploads', express.static(UPLOAD_DIR));
@@ -159,8 +169,8 @@ app.post('/api/auth/register', async (req: Request, res: Response) => {
       .returning();
 
     await recordActivity(created.id, 'USER_REGISTERED', `${created.fullName} registered as ${created.role}.`);
-    const token = signSessionToken(created.id, created.email);
-    res.status(201).json({ token, profile: sanitizeProfile(created) });
+    await issuePersistentSession(req, res, created.id);
+    res.status(201).json({ profile: sanitizeProfile(created) });
   } catch (error) {
     handleError(res, error, 'Registration failed.');
   }
@@ -187,9 +197,9 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
       throw new HttpError(403, 'Account has been deactivated by an administrator.');
     }
 
-    const token = signSessionToken(user.id, user.email);
+    await issuePersistentSession(req, res, user.id);
     await recordActivity(user.id, 'USER_LOGIN', `${user.fullName} signed in.`);
-    res.json({ token, profile: sanitizeProfile(user) });
+    res.json({ profile: sanitizeProfile(user) });
   } catch (error) {
     handleError(res, error, 'Sign in failed.');
   }
@@ -235,6 +245,7 @@ app.post('/api/auth/reset-password', async (req: Request, res: Response) => {
         .returning();
       if (!claimed) throw new HttpError(400, 'Invalid or expired password reset token.');
       await tx.update(profiles).set({ passwordHash }).where(eq(profiles.id, resetRow.profileId));
+      await tx.execute(sql`DELETE FROM equiphub_sessions WHERE profile_id = ${resetRow.profileId}`);
       await tx.update(passwordResets).set({ usedAt: new Date() }).where(and(eq(passwordResets.profileId, resetRow.profileId), isNull(passwordResets.usedAt)));
     });
 
@@ -267,10 +278,22 @@ app.post('/api/auth/desktop/exchange', async (req: Request, res: Response) => {
     if (!rows[0]) { res.status(202).json({ pending: true }); return; }
     const [user] = await db.select().from(profiles).where(eq(profiles.id, rows[0].profile_id)).limit(1);
     if (!user || user.accountStatus !== 'active') throw new HttpError(403, 'Account unavailable.');
-    res.json({ token: signSessionToken(user.id, user.email), profile: sanitizeProfile(user) });
+    res.json({ token: signSessionToken(user.id, user.email, 5 * 60), profile: sanitizeProfile(user) });
   } catch (error) { handleError(res, error, 'Unable to exchange desktop sign-in.'); }
 });
 
+app.post('/api/auth/remember', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    await issuePersistentSession(req, res, req.profile!.id);
+    res.json({ ok: true, profile: req.profile });
+  } catch (error) { handleError(res, error, 'Could not remember the session.'); }
+});
+app.post('/api/auth/logout', async (req, res) => {
+  try {
+    await removePersistentSession(req, res);
+    res.json({ ok: true });
+  } catch (error) { handleError(res, error, 'Could not sign out.'); }
+});
 app.get('/api/auth/me', requireAuth, (req: AuthRequest, res: Response) => {
   res.json({ profile: req.profile });
 });
