@@ -1,5 +1,13 @@
 'use strict';
 const { app, BrowserWindow, Menu, dialog, shell, session, protocol, safeStorage, ipcMain } = require('electron');
+const { configureDevelopmentProfile } = require('./profile.cjs');
+try {
+  const profile = configureDevelopmentProfile(app);
+  if (profile) console.log('[EquipHub] Development profile:', profile.userData);
+} catch (error) {
+  console.error('[EquipHub] Cannot initialize the development profile:', error.message);
+  app.exit(1);
+}
 const { autoUpdater } = require('electron-updater');
 const path = require('node:path');
 const { ORIGIN, isTrustedUrl, isExternalHttps, getApiBase, isTrustedUpdaterSender } = require('./security.cjs');
@@ -32,7 +40,15 @@ function createWindow() {
       devTools: !app.isPackaged,
     },
   });
-  mainWindow.once('ready-to-show', () => mainWindow.show());
+  mainWindow.once('ready-to-show', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show();
+      if (!app.isPackaged) console.log('[EquipHub] Desktop window is ready.');
+    }
+  });
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    console.error('[EquipHub] Renderer exited:', details.reason, details.exitCode);
+  });
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (!isTrustedUrl(url, ORIGIN)) {
       event.preventDefault();
@@ -92,6 +108,7 @@ function openUpdateSettings() {
 }
 
 if (!app.requestSingleInstanceLock()) {
+  if (!app.isPackaged) console.log('[EquipHub] A development window is already running. Bringing it to the front.');
   app.quit();
 } else {
   app.on('second-instance', () => {
@@ -116,6 +133,6 @@ if (!app.requestSingleInstanceLock()) {
     ]));
     setupUpdater();
     createWindow();
-  }).catch((error) => { console.error(error); app.quit(); });
+  }).catch((error) => { console.error('[EquipHub] Startup failed:', error); app.exit(1); });
   app.on('window-all-closed', () => app.quit());
 }

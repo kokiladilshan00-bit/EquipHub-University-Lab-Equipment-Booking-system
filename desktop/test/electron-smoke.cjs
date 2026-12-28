@@ -8,6 +8,10 @@ const path = require('node:path');
 const { createHandler } = require('../transport.cjs');
 const { createUpdateController } = require('../updates.cjs');
 const { isTrustedUpdaterSender } = require('../security.cjs');
+const { configureDevelopmentProfile } = require('../profile.cjs');
+const profile = configureDevelopmentProfile(app);
+assert.equal(app.getPath('userData'), profile.userData);
+assert.equal(app.getPath('sessionData'), profile.sessionData);
 app.commandLine.appendSwitch('disable-gpu');
 protocol.registerSchemesAsPrivileged([{scheme:'equiphub',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
 

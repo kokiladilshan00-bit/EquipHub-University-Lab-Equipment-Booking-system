@@ -7,7 +7,7 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "check": "node --check main.cjs && node --check preload.cjs && node --check transport.cjs && node --check updates.cjs && node --check test/electron-smoke.cjs && node --test test/*.test.cjs",
+    "check": "node --check main.cjs && node --check profile.cjs && node --check preload.cjs && node --check transport.cjs && node --check updates.cjs && node --check test/electron-smoke.cjs && node --test test/*.test.cjs",
     "dist": "electron-builder --win nsis --x64 --publish never",
     "smoke": "electron test/electron-smoke.cjs"
   },
@@ -27,6 +27,7 @@
     },
     "files": [
       "main.cjs",
+      "profile.cjs",
       "preload.cjs",
       "security.cjs",
       "config.json",
