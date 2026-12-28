@@ -74,7 +74,12 @@ app.get('/api/health', async (_req, res) => {
     res.json({ ok: true, service: 'EquipHub' });
   } catch (error) {
     console.error('Database health check failed:', error);
-    res.status(503).json({ ok: false, service: 'EquipHub', error: 'Database unavailable. Check the server configuration.' });
+    const pgCode = (error as { code?: string; cause?: { code?: string } })?.cause?.code ?? (error as { code?: string })?.code;
+    const code = pgCode === 'DB_CONFIG_MISSING' || pgCode === 'DB_CONFIG_INVALID' ? pgCode
+      : pgCode === '28P01' || pgCode === '28000' ? 'DB_AUTH_FAILED'
+      : ['ECONNREFUSED','ETIMEDOUT','ENETUNREACH','ENOTFOUND','EHOSTUNREACH'].includes(pgCode ?? '') ? 'DB_NETWORK_FAILED'
+      : pgCode?.includes('CERT') || pgCode?.includes('SSL') ? 'DB_TLS_FAILED' : 'DB_MIGRATION_OR_CONNECTION_FAILED';
+    res.status(503).json({ ok: false, service: 'EquipHub', error: 'Database unavailable. Check the server configuration.', code });
   }
 });
 

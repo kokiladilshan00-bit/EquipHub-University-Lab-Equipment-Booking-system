@@ -7,14 +7,17 @@ import { rootCertificates } from 'node:tls';
 import * as schema from './schema.ts';
 
 declare const __EQUIPHUB_DATABASE_CA__: string | undefined;
+function databaseConnectionString() {
+  return process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_URL_NON_POOLING || process.env.SUPABASE_DB_URL;
+}
 function connectionOptions() {
-  const value = process.env.DATABASE_URL;
+  const value = databaseConnectionString();
   if (!value) return { connectionString: 'postgresql://localhost/equiphub?connect_timeout=1' };
   const url = new URL(value);
   const local = ['localhost','127.0.0.1','[::1]'].includes(url.hostname);
   // The pg connection URL's sslmode otherwise overrides explicit TLS options.
   const disable = local && url.searchParams.get('sslmode') === 'disable';
-  for (const key of ['sslmode', 'sslcert', 'sslkey', 'sslrootcert']) url.searchParams.delete(key);
+  for (const key of ['sslmode', 'sslcert', 'sslkey', 'sslrootcert', 'pgbouncer', 'workaround']) url.searchParams.delete(key);
   const supabase = url.hostname.endsWith('.supabase.co') || url.hostname.endsWith('.supabase.com');
   const localCa = path.resolve(process.cwd(), 'src/db/prod-ca-2021.crt');
   const caPath = existsSync(localCa) ? localCa : new URL('./prod-ca-2021.crt', import.meta.url);
@@ -31,13 +34,13 @@ let configurationError: Error | undefined;
 function safeConnectionOptions() {
   try { return connectionOptions(); }
   catch {
-    configurationError = new Error('Invalid database URL or TLS configuration.');
+    configurationError = Object.assign(new Error('Invalid database URL or TLS configuration.'), { code: 'DB_CONFIG_INVALID' });
     return { connectionString: 'postgresql://localhost/equiphub?connect_timeout=1' };
   }
 }
 export function assertDatabaseConfiguration() {
   if (configurationError) throw configurationError;
-  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL missing from the server environment.');
+  if (!databaseConnectionString()) throw Object.assign(new Error('Database connection URL missing from the server environment.'), { code: 'DB_CONFIG_MISSING' });
 }
 
 declare global { var _postgresPool: Pool | undefined; }
