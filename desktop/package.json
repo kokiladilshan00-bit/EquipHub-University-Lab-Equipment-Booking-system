@@ -1,0 +1,43 @@
+{
+  "name": "equiphub-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "EquipHub — University Lab Equipment Booking",
+  "author": "EquipHub",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check main.cjs && node --check preload.cjs && node --test test/*.test.cjs",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "lk.equiphub.desktop",
+    "productName": "EquipHub",
+    "artifactName": "EquipHub-Setup-${version}-${arch}.${ext}",
+    "directories": { "output": "release" },
+    "files": ["main.cjs", "preload.cjs", "security.cjs", "config.json", "offline.html", "package.json"],
+    "win": { "target": ["nsis"] },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [{
+      "provider": "github",
+      "owner": "kokiladilshan00-bit",
+      "repo": "EquipHub-University-Lab-Equipment-Booking-system",
+      "private": false,
+      "releaseType": "release"
+    }]
+  }
+}

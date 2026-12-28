@@ -1,11 +1,11 @@
 import type { NextFunction, Request, Response } from 'express';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { profiles } from '../db/schema.ts';
 import { verifySessionToken } from '../lib/auth-crypto.ts';
 import { adminAuth } from '../lib/firebase-admin.ts';
 
-export const INITIAL_ADMIN_EMAIL = 'kokiladilshan.00@gmail.com';
+export const INITIAL_ADMIN_EMAIL = (process.env.INITIAL_ADMIN_EMAIL || 'kokiladilshan.00@gmail.com').trim().toLowerCase();
 
 export interface SafeProfile {
   id: string;
@@ -54,14 +54,6 @@ export async function syncFirebaseProfile(params: {
     .limit(1);
 
   if (byUid[0]) {
-    if (isInitialAdmin && byUid[0].role !== 'admin') {
-      const [promoted] = await db
-        .update(profiles)
-        .set({ role: 'admin', accountStatus: 'active' })
-        .where(eq(profiles.id, byUid[0].id))
-        .returning();
-      return sanitizeProfile(promoted);
-    }
     return sanitizeProfile(byUid[0]);
   }
 
@@ -72,14 +64,17 @@ export async function syncFirebaseProfile(params: {
     .limit(1);
 
   if (byEmail[0]) {
+    if (byEmail[0].firebaseUid === params.uid) return sanitizeProfile(byEmail[0]);
+    if (byEmail[0].firebaseUid) throw new Error('Account already linked.');
     const [linked] = await db
       .update(profiles)
       .set({
         firebaseUid: params.uid,
-        role: isInitialAdmin ? 'admin' : byEmail[0].role,
+        role: byEmail[0].role,
       })
-      .where(eq(profiles.id, byEmail[0].id))
+      .where(and(eq(profiles.id, byEmail[0].id), isNull(profiles.firebaseUid)))
       .returning();
+    if (!linked) throw new Error('Account linking changed. Please sign in again.');
     return sanitizeProfile(linked);
   }
 
@@ -95,13 +90,6 @@ export async function syncFirebaseProfile(params: {
       phone: '',
       role: isInitialAdmin ? 'admin' : 'student',
       accountStatus: 'active',
-    })
-    .onConflictDoUpdate({
-      target: profiles.email,
-      set: {
-        firebaseUid: params.uid,
-        ...(isInitialAdmin ? { role: 'admin' } : {}),
-      },
     })
     .returning();
 
@@ -152,7 +140,7 @@ export const requireAuth = async (
 
     const decoded = await adminAuth.verifyIdToken(token);
     const email = decoded.email;
-    if (!email) {
+    if (!email || decoded.email_verified !== true) {
       res.status(401).json({ error: 'Unauthorized: Verified account email is required' });
       return;
     }

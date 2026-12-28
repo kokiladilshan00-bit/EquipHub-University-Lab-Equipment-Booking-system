@@ -53,7 +53,7 @@ export async function apiRequest<T>(
     try {
       parsed = JSON.parse(text) as Record<string, unknown>;
     } catch {
-      parsed = { error: text };
+      throw new ApiError(response.ok ? 502 : response.status, 'The server did not return JSON. Check the EquipHub API deployment.');
     }
   }
 

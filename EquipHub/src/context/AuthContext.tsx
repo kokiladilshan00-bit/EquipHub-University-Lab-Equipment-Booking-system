@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { apiRequest, setMemorySessionToken } from '../lib/api.ts';
+import { apiRequest, getMemorySessionToken, setMemorySessionToken } from '../lib/api.ts';
 import { auth, firebaseLogOut, signInWithGoogle } from '../lib/firebase.ts';
 import type { Profile } from '../types/equipHub.ts';
 
@@ -75,7 +75,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       if (!active) return;
-      if (firebaseUser) {
+      if (getMemorySessionToken()) {
+        await refreshProfile();
+      } else if (firebaseUser) {
         setMemorySessionToken(null);
         await refreshProfile();
       } else {
@@ -146,7 +148,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const loginWithGoogle = useCallback(async () => {
     setMemorySessionToken(null);
-    await signInWithGoogle();
+    const desktop = (window as Window & { equipHubDesktop?: { googleSignIn: () => Promise<{ token: string }> } }).equipHubDesktop;
+    if (desktop) {
+      const { token } = await desktop.googleSignIn();
+      setMemorySessionToken(token);
+    } else {
+      await signInWithGoogle();
+    }
     const data = await apiRequest<unknown>('/api/auth/me');
     const firebaseUser = auth.currentUser;
     const fallbackName = firebaseUser?.displayName?.trim() ||

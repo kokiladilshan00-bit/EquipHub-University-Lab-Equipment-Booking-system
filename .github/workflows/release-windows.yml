@@ -1,0 +1,112 @@
+name: Windows release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'EquipHub/**'
+      - 'desktop/**'
+      - '.github/workflows/release-windows.yml'
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'EquipHub/**'
+      - 'desktop/**'
+      - '.github/workflows/release-windows.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: equiphub-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: equiphub
+          POSTGRES_PASSWORD: ci-test-only
+          POSTGRES_DB: equiphub_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U equiphub -d equiphub_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: EquipHub/package-lock.json
+      - run: npm ci --legacy-peer-deps
+        working-directory: EquipHub
+      - run: npm run lint
+        working-directory: EquipHub
+      - run: npm run build
+        working-directory: EquipHub
+      - run: npm test
+        working-directory: EquipHub
+        env:
+          TEST_DATABASE_URL: postgresql://equiphub:ci-test-only@127.0.0.1:5432/equiphub_test?sslmode=disable
+      - run: npm run check
+        working-directory: desktop
+
+  release:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - name: Set monotonically increasing release version
+        run: |
+          $version = "1.0.${{ github.run_number }}"
+          npm version $version --no-git-tag-version --allow-same-version
+          "RELEASE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Build Windows installer with update metadata
+        run: npm run dist
+      - name: Verify release files
+        run: |
+          $installer = Get-ChildItem release -Filter 'EquipHub-Setup-*.exe'
+          if ($installer.Count -ne 1 -or !(Test-Path release/latest.yml) -or !(Test-Path ($installer.FullName + '.blockmap'))) { throw 'Installer or updater metadata missing' }
+          Get-Content release/latest.yml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EquipHub-Windows-Installer
+          path: |
+            desktop/release/EquipHub-Setup-*.exe
+            desktop/release/*.blockmap
+            desktop/release/latest.yml
+          if-no-files-found: error
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v$env:RELEASE_VERSION"
+          $files = @((Get-ChildItem release -Filter 'EquipHub-Setup-*.exe').FullName, (Get-ChildItem release -Filter '*.blockmap').FullName, (Resolve-Path release/latest.yml).Path)
+          gh release view $tag --repo "${{ github.repository }}" 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @files --clobber --repo "${{ github.repository }}"
+          } else {
+            gh release create $tag @files --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "EquipHub $env:RELEASE_VERSION" --generate-notes --latest
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed' }

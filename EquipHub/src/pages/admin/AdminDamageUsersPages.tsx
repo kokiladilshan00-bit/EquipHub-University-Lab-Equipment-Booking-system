@@ -351,6 +351,7 @@ export function AdminUsersPage() {
   const [loading, setLoading] = useState(true);
   const [historyUser, setHistoryUser] = useState<UserRow | null>(null);
   const [historyRows, setHistoryRows] = useState<UserBookingRow[]>([]);
+  const [resetCode, setResetCode] = useState<{ name: string; code: string } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -379,6 +380,14 @@ export function AdminUsersPage() {
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Update failed', 'error');
     }
+  };
+
+  const issueReset = async (user: UserRow) => {
+    if (!window.confirm('Have you verified this user’s identity in person?')) return;
+    try {
+      const { resetToken } = await apiRequest<{ resetToken: string }>(`/api/users/${user.id}/password-reset`, { method: 'POST' });
+      setResetCode({ name: user.fullName, code: resetToken });
+    } catch (err) { pushToast(err instanceof Error ? err.message : 'Reset failed', 'error'); }
   };
 
   const openHistory = async (user: UserRow) => {
@@ -468,6 +477,9 @@ export function AdminUsersPage() {
                       >
                         History
                       </button>
+                      {!isSelf && u.role !== 'admin' && (
+                        <button type="button" onClick={() => issueReset(u)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium">Reset password</button>
+                      )}
                       {!isSelf && (
                         <button
                           type="button"
@@ -494,6 +506,9 @@ export function AdminUsersPage() {
         </div>
       )}
 
+      <Modal open={Boolean(resetCode)} title={`Reset code — ${resetCode?.name ?? ''}`} description="Give this one-time code privately to the verified user. It expires in 30 minutes." onClose={() => setResetCode(null)}>
+        <input className="w-full rounded border p-2 font-mono text-sm" readOnly value={resetCode?.code ?? ''} onFocus={(e) => e.target.select()} />
+      </Modal>
       <Modal
         open={Boolean(historyUser)}
         title={`Booking History — ${historyUser?.fullName ?? ''}`}

@@ -1,11 +1,10 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { and, count, desc, eq, gt, ilike, inArray, isNull, lt, ne, or } from 'drizzle-orm';
-import { createServer as createViteServer } from 'vite';
-import { db } from './src/db/index.ts';
+import { db, pool } from './src/db/index.ts';
+import { ensureSchema } from './src/db/migrate.ts';
 import {
   activityLogs,
   bookingApprovals,
@@ -48,21 +47,32 @@ import {
 } from './src/services/labService.ts';
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT || 3000);
 const UPLOAD_DIR = path.resolve(process.cwd(), 'public', 'uploads');
 
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '5mb' }));
 
-if (!fs.existsSync(UPLOAD_DIR)) {
-  fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-}
-app.use('/uploads', express.static(UPLOAD_DIR));
+// Existing local upload URLs remain readable on a persistent server.
+if (!process.env.VERCEL) app.use('/uploads', express.static(UPLOAD_DIR));
+
+app.get('/api/health', async (_req, res) => {
+  try {
+    await ensureSchema();
+    await pool.query('SELECT 1');
+    res.json({ ok: true, service: 'EquipHub' });
+  } catch (error) {
+    console.error('Database health check failed:', error);
+    res.status(503).json({ ok: false, service: 'EquipHub', error: 'Database unavailable. Check the server configuration.' });
+  }
+});
 
 // Ensure seed data on first API request lazily (no startup pool probes)
 app.use('/api', async (_req: Request, _res: Response, next: NextFunction) => {
   try {
-    await ensureSeeded();
+    await ensureSchema();
+    if (process.env.SEED_DEMO_DATA === 'true') await ensureSeeded();
     next();
   } catch (err) {
     let cause: unknown = err;
@@ -85,7 +95,7 @@ app.use('/api', async (_req: Request, _res: Response, next: NextFunction) => {
       });
       cause = pgError.cause;
     }
-    next(err);
+    _res.status(503).json({ error: 'Database unavailable. Please contact the administrator.' });
   }
 });
 
@@ -120,6 +130,9 @@ app.post('/api/auth/register', async (req: Request, res: Response) => {
       throw new HttpError(400, 'Registration role must be Student or Lecturer.');
     }
 
+    if (cleanEmail === INITIAL_ADMIN_EMAIL) {
+      throw new HttpError(403, 'The administrator must sign in with the verified Google account.');
+    }
     const existing = await db
       .select({ id: profiles.id })
       .from(profiles)
@@ -140,7 +153,7 @@ app.post('/api/auth/register', async (req: Request, res: Response) => {
         registrationNo: cleanRegNo,
         department: cleanDept,
         phone: cleanPhone,
-        role: cleanEmail === INITIAL_ADMIN_EMAIL ? 'admin' : cleanRole,
+        role: cleanRole,
         accountStatus: 'active',
       })
       .returning();
@@ -182,50 +195,10 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
   }
 });
 
-app.post('/api/auth/forgot-password', async (req: Request, res: Response) => {
-  try {
-    const { email, registrationNo } = req.body ?? {};
-    const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
-    const cleanReg = typeof registrationNo === 'string' ? registrationNo.trim().toUpperCase() : '';
-
-    if (!cleanEmail) {
-      throw new HttpError(400, 'Please enter your university email address.');
-    }
-
-    const [user] = await db
-      .select()
-      .from(profiles)
-      .where(eq(profiles.email, cleanEmail))
-      .limit(1);
-
-    // If user exists and provided matching registration number, create a reset token
-    let resetCode: string | undefined;
-    if (user) {
-      const rawToken = crypto.randomBytes(24).toString('hex');
-      const tokenHash = hashResetToken(rawToken);
-      const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
-      await db.insert(passwordResets).values({
-        profileId: user.id,
-        tokenHash,
-        expiresAt,
-      });
-      await recordActivity(user.id, 'PASSWORD_RESET_REQUESTED', `Password reset requested for ${user.email}.`);
-      // Only issue immediate verification code when both email AND matching registrationNo are verified
-      if (cleanReg && user.registrationNo.trim().toUpperCase() === cleanReg) {
-        resetCode = rawToken;
-      }
-    }
-
-    res.json({
-      ok: true,
-      message: resetCode
-        ? 'Identity verified. Proceed to set your new password.'
-        : 'If an account matches that email, reset instructions have been issued.',
-      ...(resetCode ? { resetToken: resetCode } : {}),
-    });
-  } catch (error) {
-    handleError(res, error, 'Could not process password reset request.');
-  }
+// Email and registration numbers are not secrets. A reset code is issued
+// only by an authenticated administrator after identity verification.
+app.post('/api/auth/forgot-password', (_req, res) => {
+  res.json({ ok: true, message: 'Contact the laboratory administrator to verify your identity and request a one-time reset code.' });
 });
 
 app.post('/api/auth/reset-password', async (req: Request, res: Response) => {
@@ -257,14 +230,12 @@ app.post('/api/auth/reset-password', async (req: Request, res: Response) => {
 
     const passwordHash = hashPassword(newPassword);
     await db.transaction(async (tx) => {
-      await tx
-        .update(profiles)
-        .set({ passwordHash })
-        .where(eq(profiles.id, resetRow.profileId));
-      await tx
-        .update(passwordResets)
-        .set({ usedAt: new Date() })
-        .where(eq(passwordResets.id, resetRow.id));
+      const [claimed] = await tx.update(passwordResets).set({ usedAt: new Date() })
+        .where(and(eq(passwordResets.id, resetRow.id), isNull(passwordResets.usedAt), gt(passwordResets.expiresAt, new Date())))
+        .returning();
+      if (!claimed) throw new HttpError(400, 'Invalid or expired password reset token.');
+      await tx.update(profiles).set({ passwordHash }).where(eq(profiles.id, resetRow.profileId));
+      await tx.update(passwordResets).set({ usedAt: new Date() }).where(and(eq(passwordResets.profileId, resetRow.profileId), isNull(passwordResets.usedAt)));
     });
 
     await recordActivity(resetRow.profileId, 'PASSWORD_RESET', 'Password reset completed.');
@@ -272,6 +243,32 @@ app.post('/api/auth/reset-password', async (req: Request, res: Response) => {
   } catch (error) {
     handleError(res, error, 'Password reset failed.');
   }
+});
+
+// Desktop Google sign-in uses the system browser, not an embedded OAuth
+// user-agent. Only the desktop process holds the random proof/verifier.
+app.post('/api/auth/desktop/authorize', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const challenge = req.body?.challenge;
+    if (typeof challenge !== 'string' || !/^[a-f0-9]{64}$/.test(challenge)) throw new HttpError(400, 'Invalid sign-in request.');
+    await pool.query('DELETE FROM desktop_auth_codes WHERE expires_at <= NOW()');
+    await pool.query("INSERT INTO desktop_auth_codes(challenge, profile_id, expires_at) VALUES ($1,$2,NOW() + interval '5 minutes') ON CONFLICT DO NOTHING", [challenge, req.profile!.id]);
+    res.set('Cache-Control', 'no-store').json({ ok: true });
+  } catch (error) { handleError(res, error, 'Unable to authorize desktop session.'); }
+});
+
+app.post('/api/auth/desktop/exchange', async (req: Request, res: Response) => {
+  try {
+    const verifier = req.body?.verifier;
+    if (typeof verifier !== 'string' || !/^[a-f0-9]{64}$/.test(verifier)) throw new HttpError(400, 'Invalid sign-in request.');
+    const challenge = crypto.createHash('sha256').update(verifier).digest('hex');
+    const { rows } = await pool.query('DELETE FROM desktop_auth_codes WHERE challenge = $1 AND expires_at > NOW() RETURNING profile_id', [challenge]);
+    res.set('Cache-Control', 'no-store');
+    if (!rows[0]) { res.status(202).json({ pending: true }); return; }
+    const [user] = await db.select().from(profiles).where(eq(profiles.id, rows[0].profile_id)).limit(1);
+    if (!user || user.accountStatus !== 'active') throw new HttpError(403, 'Account unavailable.');
+    res.json({ token: signSessionToken(user.id, user.email), profile: sanitizeProfile(user) });
+  } catch (error) { handleError(res, error, 'Unable to exchange desktop sign-in.'); }
 });
 
 app.get('/api/auth/me', requireAuth, (req: AuthRequest, res: Response) => {
@@ -305,6 +302,10 @@ app.patch('/api/auth/me', requireAuth, async (req: AuthRequest, res: Response) =
       updates.role = role;
     }
 
+    if (Object.keys(updates).length === 0) {
+      res.json({ profile });
+      return;
+    }
     const [updated] = await db
       .update(profiles)
       .set(updates)
@@ -323,7 +324,8 @@ app.get('/api/dashboard/summary', requireAuth, async (req: AuthRequest, res: Res
   try {
     await syncOverdueNotifications();
     const profile = req.profile!;
-    const now = new Date();
+    const settings = await getLabSettings();
+    const now = new Date(Date.now() - settings.overdueGraceMinutes * 60_000);
 
     const [{ value: availableEquipment }] = await db
       .select({ value: count() })
@@ -877,8 +879,9 @@ app.post('/api/bookings/:id/cancel', requireAuth, async (req: AuthRequest, res: 
     const [updated] = await db
       .update(bookings)
       .set({ status: 'cancelled', updatedAt: new Date() })
-      .where(eq(bookings.id, id))
+      .where(and(eq(bookings.id, id), eq(bookings.status, existing.status)))
       .returning();
+    if (!updated) throw new HttpError(409, 'Booking status changed. Refresh and try again.');
 
     await recordActivity(profile.id, 'BOOKING_CANCELLED', `Cancelled booking ${id}.`);
     if (isAdmin && !isOwner) {
@@ -1335,6 +1338,23 @@ app.get('/api/users/:id/bookings', requireAuth, requireAdmin, async (req: AuthRe
   }
 });
 
+app.post('/api/users/:id/password-reset', requireAuth, requireAdmin, async (req: AuthRequest, res: Response) => {
+  try {
+    const [user] = await db.select().from(profiles).where(eq(profiles.id, String(req.params.id))).limit(1);
+    if (!user) throw new HttpError(404, 'Account not found.');
+    if (user.role === 'admin') throw new HttpError(403, 'Administrator passwords cannot be reset here.');
+    if (!user.passwordHash) throw new HttpError(400, 'This account signs in with Google. Use Google account recovery.');
+    const code = crypto.randomBytes(24).toString('hex');
+    await db.transaction(async (tx) => {
+      await tx.update(passwordResets).set({ usedAt: new Date() })
+        .where(and(eq(passwordResets.profileId, user.id), isNull(passwordResets.usedAt)));
+      await tx.insert(passwordResets).values({ profileId: user.id, tokenHash: hashResetToken(code), expiresAt: new Date(Date.now() + 30 * 60_000) });
+      await tx.insert(activityLogs).values({ userId: req.profile!.id, action: 'PASSWORD_RESET_ISSUED', description: 'Issued a reset code for ' + user.email });
+    });
+    res.set('Cache-Control', 'no-store').json({ resetToken: code });
+  } catch (error) { handleError(res, error, 'Failed to issue reset code.'); }
+});
+
 app.patch('/api/users/:id', requireAuth, requireAdmin, async (req: AuthRequest, res: Response) => {
   try {
     const id = String(req.params['id']);
@@ -1351,6 +1371,7 @@ app.patch('/api/users/:id', requireAuth, requireAdmin, async (req: AuthRequest, 
       updates.role = role;
     }
 
+    if (!Object.keys(updates).length) throw new HttpError(400, 'No valid changes provided.');
     const [updated] = await db.update(profiles).set(updates).where(eq(profiles.id, id)).returning();
     if (!updated) throw new HttpError(404, 'User profile not found.');
 
@@ -1458,27 +1479,38 @@ app.post('/api/uploads', requireAuth, requireAdmin, async (req: AuthRequest, res
     if (!match) {
       throw new HttpError(400, 'Only PNG, JPEG, and WEBP image uploads are supported.');
     }
-    const ext = match[2] === 'jpeg' ? 'jpg' : match[2];
+    const mime = match[2] === 'jpg' ? 'image/jpeg' : match[1];
     const buffer = Buffer.from(match[3], 'base64');
     if (buffer.byteLength > 3 * 1024 * 1024) {
       throw new HttpError(400, 'Image size must be 3 MB or less.');
     }
-    const filename = `${crypto.randomUUID()}.${ext}`;
-    const resolvedPath = path.resolve(UPLOAD_DIR, filename);
-    if (!resolvedPath.startsWith(UPLOAD_DIR + path.sep)) {
-      throw new HttpError(400, 'Invalid upload path.');
-    }
-    fs.writeFileSync(resolvedPath, buffer);
-    res.status(201).json({ url: `/uploads/${filename}` });
+    if (!buffer.length) throw new HttpError(400, 'Image is empty.');
+    const valid = mime === 'image/png' ? buffer.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))
+      : mime === 'image/jpeg' ? buffer.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex'))
+      : buffer.subarray(0, 4).toString() === 'RIFF' && buffer.subarray(8, 12).toString() === 'WEBP';
+    if (!valid) throw new HttpError(400, 'Image contents do not match its format.');
+    const id = crypto.randomUUID();
+    await pool.query('INSERT INTO equipment_uploads(id, mime, data) VALUES ($1, $2, $3)', [id, mime, buffer]);
+    res.status(201).json({ url: `/api/uploads/${id}` });
   } catch (error) {
     handleError(res, error, 'Image upload failed.');
   }
 });
 
+app.get('/api/uploads/:id', async (req, res) => {
+  try {
+    const id = req.params.id;
+    if (!/^[0-9a-f-]{36}$/i.test(id)) { res.sendStatus(404); return; }
+    const { rows } = await pool.query('SELECT mime, data FROM equipment_uploads WHERE id = $1', [id]);
+    if (!rows[0]) { res.sendStatus(404); return; }
+    res.set({ 'Content-Type': rows[0].mime, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=86400' }).send(rows[0].data);
+  } catch (error) { handleError(res, error, 'Failed to load image.'); }
+});
+
 function validateImageUrl(url: unknown): string {
   if (typeof url !== 'string' || !url.trim()) return '';
   const trimmed = url.trim();
-  if (trimmed.startsWith('/src/assets/') || trimmed.startsWith('/uploads/')) {
+  if (trimmed.startsWith('/src/assets/') || trimmed.startsWith('/uploads/') || /^\/api\/uploads\/[0-9a-f-]{36}$/i.test(trimmed)) {
     return trimmed;
   }
   try {
@@ -1497,16 +1529,29 @@ function handleError(res: Response, error: unknown, fallbackMessage: string) {
     res.status(error.status).json({ error: error.message });
     return;
   }
+  const code = (error as { code?: string; cause?: { code?: string } })?.cause?.code ?? (error as { code?: string })?.code;
+  if (code === '23P01' || code === '23505') { res.status(409).json({ error: 'The record conflicts with an existing booking or resource.' }); return; }
+  if (code === '22P02') { res.status(400).json({ error: 'Invalid identifier or input.' }); return; }
   console.error(fallbackMessage, error);
   res.status(500).json({ error: fallbackMessage });
 }
 
 // ==================== VITE / STATIC SERVING ====================
 
+app.use('/api', (_req, res) => { res.status(404).json({ error: 'API endpoint not found.' }); });
+app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  if (error instanceof SyntaxError) { res.status(400).json({ error: 'Invalid JSON body.' }); return; }
+  const status = (error as { status?: number })?.status;
+  if (status === 413) { res.status(413).json({ error: 'Request is too large.' }); return; }
+  handleError(res, error, 'Unexpected server error.');
+});
+export default app;
+
 async function startServer() {
   const isProd = process.env['NODE_ENV'] === 'production';
 
   if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -1525,4 +1570,6 @@ async function startServer() {
   });
 }
 
-startServer();
+if (!process.env.VERCEL && process.env.EQUIPHUB_NO_LISTEN !== 'true') {
+  startServer().catch((error) => { console.error('Server startup failed:', error); process.exitCode = 1; });
+}

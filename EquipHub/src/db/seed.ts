@@ -1,4 +1,4 @@
-import { count, eq } from 'drizzle-orm';
+import { count, eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   activityLogs,
@@ -26,6 +26,7 @@ export async function ensureSeeded(): Promise<void> {
   }
 
   await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(73214919)`);
     const [{ value: insideCount }] = await tx.select({ value: count() }).from(categories);
     if (insideCount > 0) return;
 
@@ -45,28 +46,28 @@ export async function ensureSeeded(): Promise<void> {
     const [adminProfile] = await tx
       .insert(profiles)
       .values({
-        fullName: 'Kokila Dilshan',
-        email: 'kokiladilshan.00@gmail.com',
+        fullName: 'Demo Administrator',
+        email: 'demo-admin@example.test',
         registrationNo: 'ADM/LAB/001',
         department: 'Laboratory Operations & Computing',
-        phone: '+94 77 240 1100',
+        phone: '',
         role: 'admin',
         accountStatus: 'active',
       })
       .onConflictDoUpdate({
         target: profiles.email,
-        set: { role: 'admin', accountStatus: 'active' },
+        set: { fullName: 'Demo Administrator' },
       })
       .returning();
 
     const [lecturerProfile] = await tx
       .insert(profiles)
       .values({
-        fullName: 'Dr. Nimali Perera',
-        email: 'nimali.perera@university.edu',
+        fullName: 'Demo Lecturer',
+        email: 'demo-lecturer@example.test',
         registrationNo: 'LEC/EE/014',
         department: 'Electrical & Electronic Engineering',
-        phone: '+94 71 455 8821',
+        phone: '',
         role: 'lecturer',
         accountStatus: 'active',
       })
@@ -76,11 +77,11 @@ export async function ensureSeeded(): Promise<void> {
     const [studentOne] = await tx
       .insert(profiles)
       .values({
-        fullName: 'Kavindu Jayasinghe',
-        email: 'kavindu.j@student.university.edu',
+        fullName: 'Demo Student One',
+        email: 'demo-student-one@example.test',
         registrationNo: 'ENG/2023/0412',
         department: 'Computer Engineering',
-        phone: '+94 76 892 3310',
+        phone: '',
         role: 'student',
         accountStatus: 'active',
       })
@@ -90,11 +91,11 @@ export async function ensureSeeded(): Promise<void> {
     const [studentTwo] = await tx
       .insert(profiles)
       .values({
-        fullName: 'Tharushi Fernando',
-        email: 'tharushi.f@student.university.edu',
+        fullName: 'Demo Student Two',
+        email: 'demo-student-two@example.test',
         registrationNo: 'MED/2024/0189',
         department: 'Digital Media & Communications',
-        phone: '+94 77 319 4402',
+        phone: '',
         role: 'student',
         accountStatus: 'active',
       })
@@ -103,13 +104,13 @@ export async function ensureSeeded(): Promise<void> {
 
     const resolvedLecturer =
       lecturerProfile ??
-      (await tx.select().from(profiles).where(eq(profiles.email, 'nimali.perera@university.edu')))[0];
+      (await tx.select().from(profiles).where(eq(profiles.email, 'demo-lecturer@example.test')))[0];
     const resolvedStudentOne =
       studentOne ??
-      (await tx.select().from(profiles).where(eq(profiles.email, 'kavindu.j@student.university.edu')))[0];
+      (await tx.select().from(profiles).where(eq(profiles.email, 'demo-student-one@example.test')))[0];
     const resolvedStudentTwo =
       studentTwo ??
-      (await tx.select().from(profiles).where(eq(profiles.email, 'tharushi.f@student.university.edu')))[0];
+      (await tx.select().from(profiles).where(eq(profiles.email, 'demo-student-two@example.test')))[0];
 
     const insertedCategories = await tx
       .insert(categories)
@@ -365,7 +366,7 @@ export async function ensureSeeded(): Promise<void> {
       {
         userId: adminProfile.id,
         action: 'EQUIPMENT_ISSUED',
-        description: 'Issued LAB002 (Engineering CAD Laptop Pro) to Kavindu Jayasinghe.',
+        description: 'Issued LAB002 (Engineering CAD Laptop Pro) to Demo Student One.',
       },
       {
         userId: adminProfile.id,

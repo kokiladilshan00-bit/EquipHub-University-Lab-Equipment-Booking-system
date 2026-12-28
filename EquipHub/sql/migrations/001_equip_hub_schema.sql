@@ -60,15 +60,13 @@ CREATE TABLE IF NOT EXISTS bookings (
 
 -- PostgreSQL Exclusion Constraint preventing overlapping approved/issued reservations
 -- Note: Condition: existing.start_datetime < new.end_datetime AND existing.end_datetime > new.start_datetime
-ALTER TABLE bookings
-  DROP CONSTRAINT IF EXISTS bookings_no_overlap_excl;
-ALTER TABLE bookings
-  ADD CONSTRAINT bookings_no_overlap_excl
-  EXCLUDE USING gist (
-    equipment_id WITH =,
-    tstzrange(start_datetime, end_datetime, '()') WITH &&
-  )
-  WHERE (status IN ('approved', 'issued'));
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'bookings_no_overlap_excl' AND conrelid = 'bookings'::regclass) THEN
+    ALTER TABLE bookings ADD CONSTRAINT bookings_no_overlap_excl
+      EXCLUDE USING gist (equipment_id WITH =, tstzrange(start_datetime, end_datetime, '()') WITH &&)
+      WHERE (status IN ('approved', 'issued'));
+  END IF;
+END $$;
 
 -- 5. Booking Approvals
 CREATE TABLE IF NOT EXISTS booking_approvals (

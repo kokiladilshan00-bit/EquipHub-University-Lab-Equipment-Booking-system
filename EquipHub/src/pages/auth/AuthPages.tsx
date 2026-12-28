@@ -379,98 +379,11 @@ export function RegisterPage() {
 }
 
 export function ForgotPasswordPage() {
-  const navigate = useNavigate();
-  const [email, setEmail] = useState('');
-  const [registrationNo, setRegistrationNo] = useState('');
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setMessage('');
-    setLoading(true);
-    try {
-      const res = await apiRequest<{ ok: boolean; message: string; resetToken?: string }>(
-        '/api/auth/forgot-password',
-        {
-          method: 'POST',
-          body: JSON.stringify({ email, registrationNo }),
-        },
-        false,
-      );
-      if (res.resetToken) {
-        navigate(`/reset-password?token=${encodeURIComponent(res.resetToken)}`);
-        return;
-      }
-      setMessage(res.message);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Request failed.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   return (
-    <AuthLayout
-      title="Forgot Password"
-      subtitle="Verify your university email and registration number to reset your password."
-    >
-      {error && (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
-          {error}
-        </div>
-      )}
-      {message && (
-        <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800">
-          {message}
-        </div>
-      )}
-
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label className="block text-xs font-medium text-slate-700">University Email</label>
-          <input
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="name@university.edu"
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none"
-          />
-        </div>
-        <div>
-          <label className="block text-xs font-medium text-slate-700">
-            Registration / Staff Number
-          </label>
-          <input
-            type="text"
-            required
-            value={registrationNo}
-            onChange={(e) => setRegistrationNo(e.target.value)}
-            placeholder="e.g. ENG/2023/0412"
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono focus:border-[#1D4ED8] focus:outline-none"
-          />
-        </div>
-
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full rounded-lg bg-[#0A192F] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#17315A] disabled:opacity-50"
-        >
-          {loading ? 'Verifying...' : 'Verify & Continue'}
-        </button>
-      </form>
-
-      <div className="mt-5 flex items-center justify-between text-xs">
-        <Link to="/login" className="font-medium text-slate-600 hover:text-slate-900">
-          Back to Sign In
-        </Link>
-        <Link to="/reset-password" className="font-medium text-[#1D4ED8] hover:underline">
-          Have a reset token?
-        </Link>
-      </div>
+    <AuthLayout title="Forgot Password" subtitle="Reset your EquipHub account password securely.">
+      <p className="text-sm text-slate-700 mb-5">Contact the lab administrator with your university ID. After verifying your identity, they will give you a one-time reset code. Google users should recover their Google account directly.</p>
+      <Link to="/reset-password" className="block rounded-lg bg-[#0A192F] px-4 py-2.5 text-center text-sm font-semibold text-white">Enter reset code</Link>
+      <Link to="/login" className="mt-4 block text-center text-sm font-medium text-[#1D4ED8]">Back to sign in</Link>
     </AuthLayout>
   );
 }

@@ -65,6 +65,8 @@ export async function createNotification(
 
 export async function syncOverdueNotifications(): Promise<number> {
   const now = new Date();
+  const settings = await getLabSettings();
+  const overdueCutoff = new Date(now.getTime() - settings.overdueGraceMinutes * 60_000);
   const overdueRows = await db
     .select({
       bookingId: bookings.id,
@@ -80,7 +82,7 @@ export async function syncOverdueNotifications(): Promise<number> {
     .where(
       and(
         eq(bookings.status, 'issued'),
-        lt(bookings.endDatetime, now),
+        lt(bookings.endDatetime, overdueCutoff),
         isNull(equipmentReturns.id),
       ),
     );
@@ -290,6 +292,7 @@ export async function decideBookingTransactional(params: {
     const endDt = new Date(lockedBooking.end_datetime);
 
     if (params.decision === 'approved') {
+      if (endDt <= new Date()) throw new HttpError(409, 'This booking period has ended.');
       if (['maintenance', 'damaged', 'archived'].includes(lockedEquip.availability_status)) {
         throw new HttpError(
           409,
@@ -385,15 +388,20 @@ export async function issueEquipmentTransactional(params: {
 }) {
   return await db.transaction(async (tx) => {
     const lockedBookingRes = await tx.execute(
-      sql`SELECT id, user_id, equipment_id, status FROM bookings WHERE id = ${params.bookingId} FOR UPDATE`,
+      sql`SELECT id, user_id, equipment_id, status, start_datetime, end_datetime FROM bookings WHERE id = ${params.bookingId} FOR UPDATE`,
     );
     const lockedBooking = lockedBookingRes.rows[0] as
-      | { id: string; user_id: string; equipment_id: string; status: string }
+      | { id: string; user_id: string; equipment_id: string; status: string; start_datetime: Date; end_datetime: Date }
       | undefined;
 
     if (!lockedBooking) throw new HttpError(404, 'Booking not found.');
     if (lockedBooking.status !== 'approved') {
       throw new HttpError(409, `Only approved bookings can be issued (current status: ${lockedBooking.status}).`);
+    }
+
+    const now = new Date();
+    if (now < new Date(lockedBooking.start_datetime) || now >= new Date(lockedBooking.end_datetime)) {
+      throw new HttpError(409, 'Equipment can only be issued during the approved booking period.');
     }
 
     const lockedEquipRes = await tx.execute(
@@ -462,7 +470,8 @@ export async function returnEquipmentTransactional(params: {
       .select()
       .from(equipmentIssues)
       .where(eq(equipmentIssues.id, params.issueId))
-      .limit(1);
+      .limit(1)
+      .for('update');
 
     if (!issue) throw new HttpError(404, 'Equipment issue record not found.');
 
@@ -491,7 +500,8 @@ export async function returnEquipmentTransactional(params: {
     if (!equip) throw new HttpError(404, 'Associated equipment not found.');
 
     const returnedAt = new Date();
-    const wasOverdue = returnedAt > booking.endDatetime;
+    const settings = await getLabSettings();
+    const wasOverdue = returnedAt.getTime() > booking.endDatetime.getTime() + settings.overdueGraceMinutes * 60_000;
 
     const [returnRecord] = await tx
       .insert(equipmentReturns)

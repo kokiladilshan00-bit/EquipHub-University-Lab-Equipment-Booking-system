@@ -1,4 +1,5 @@
 import React from 'react';
+import { DesktopSignInPage } from './pages/auth/DesktopSignInPage.tsx';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/layout/AppShell.tsx';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
@@ -107,6 +108,7 @@ export default function App() {
                 </PublicOnlyRoute>
               }
             />
+            <Route path="/desktop-sign-in" element={<DesktopSignInPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
 

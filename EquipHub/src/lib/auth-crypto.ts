@@ -2,10 +2,20 @@ import crypto from 'node:crypto';
 
 const EPHEMERAL_FALLBACK_KEY = crypto.randomBytes(32);
 
+let databaseSigningKey: Buffer | undefined;
+export function setDatabaseSigningSecret(secret: string) {
+  if (!/^[a-f0-9]{64}$/.test(secret)) throw new Error('Invalid database signing secret.');
+  databaseSigningKey = Buffer.from(secret, 'hex');
+}
+
 function getSigningKey(): Buffer {
   const envSecret = process.env['SESSION_SECRET'];
-  if (envSecret && envSecret.trim().length >= 16) {
+  if (envSecret && envSecret.trim().length >= 32) {
     return crypto.createHash('sha256').update(envSecret).digest();
+  }
+  if (databaseSigningKey) return databaseSigningKey;
+  if (process.env.NODE_ENV === 'production' || process.env.VERCEL) {
+    throw new Error('SESSION_SECRET must be set on the server (at least 32 random characters).');
   }
   return EPHEMERAL_FALLBACK_KEY;
 }
