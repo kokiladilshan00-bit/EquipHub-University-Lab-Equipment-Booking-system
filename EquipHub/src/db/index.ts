@@ -1,7 +1,9 @@
 import 'dotenv/config';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
+import path from 'node:path';
+import { rootCertificates } from 'node:tls';
 import * as schema from './schema.ts';
 
 function connectionOptions() {
@@ -13,19 +15,34 @@ function connectionOptions() {
   const disable = local && url.searchParams.get('sslmode') === 'disable';
   for (const key of ['sslmode', 'sslcert', 'sslkey', 'sslrootcert']) url.searchParams.delete(key);
   const supabase = url.hostname.endsWith('.supabase.co') || url.hostname.endsWith('.supabase.com');
+  const localCa = path.resolve(process.cwd(), 'src/db/prod-ca-2021.crt');
+  const caPath = existsSync(localCa) ? localCa : new URL('./prod-ca-2021.crt', import.meta.url);
   return {
     connectionString: url.toString(),
     ssl: disable ? false : {
       rejectUnauthorized: true,
-      ...(supabase ? { ca: readFileSync(new URL('./prod-ca-2021.crt', import.meta.url), 'utf8') } : {}),
+      ...(supabase ? { ca: [...rootCertificates, readFileSync(caPath, 'utf8')] } : {}),
     },
   };
+}
+
+let configurationError: Error | undefined;
+function safeConnectionOptions() {
+  try { return connectionOptions(); }
+  catch {
+    configurationError = new Error('Invalid database URL or TLS configuration.');
+    return { connectionString: 'postgresql://localhost/equiphub?connect_timeout=1' };
+  }
+}
+export function assertDatabaseConfiguration() {
+  if (configurationError) throw configurationError;
+  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL missing from the server environment.');
 }
 
 declare global { var _postgresPool: Pool | undefined; }
 export const createPool = () => {
   if (!global._postgresPool) {
-    global._postgresPool = new Pool({ ...connectionOptions(), max: 5, connectionTimeoutMillis: 15000 });
+    global._postgresPool = new Pool({ ...safeConnectionOptions(), max: 5, connectionTimeoutMillis: 15000 });
     global._postgresPool.on('error', (err) => console.error('Unexpected idle SQL pool error:', err.message));
   }
   return global._postgresPool;

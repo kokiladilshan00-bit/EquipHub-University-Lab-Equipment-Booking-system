@@ -1,14 +1,15 @@
 import 'dotenv/config';
 import { randomBytes } from 'node:crypto';
 import { setDatabaseSigningSecret } from '../lib/auth-crypto.ts';
-import { readFileSync } from 'node:fs';
-import { pool } from './index.ts';
+import { readFileSync, existsSync } from 'node:fs';
+import path from 'node:path';
+import { pool, assertDatabaseConfiguration } from './index.ts';
 
 const files = ['001_equip_hub_schema.sql', '002_auth_and_uploads.sql', '003_desktop_auth.sql', '004_session_secret.sql'];
 let ready: Promise<void> | undefined;
 
 async function migrate(): Promise<void> {
-  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is missing from the server environment.');
+  assertDatabaseConfiguration();
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -18,7 +19,8 @@ async function migrate(): Promise<void> {
     for (const name of files) {
       const { rowCount } = await client.query('SELECT 1 FROM equiphub_migrations WHERE name = $1', [name]);
       if (!rowCount) {
-        const sql = readFileSync(new URL('../../sql/migrations/' + name, import.meta.url), 'utf8');
+        const rootFile = path.resolve(process.cwd(), 'sql/migrations', name);
+        const sql = readFileSync(existsSync(rootFile) ? rootFile : new URL('../../sql/migrations/' + name, import.meta.url), 'utf8');
         await client.query(sql);
         await client.query('INSERT INTO equiphub_migrations(name) VALUES ($1)', [name]);
       }
