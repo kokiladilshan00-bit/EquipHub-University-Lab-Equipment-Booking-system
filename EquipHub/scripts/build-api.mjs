@@ -1,0 +1,28 @@
+import { build } from 'esbuild';
+import { readFile, mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const names = ['001_equip_hub_schema.sql', '002_auth_and_uploads.sql', '003_desktop_auth.sql', '004_session_secret.sql'];
+const migrations = Object.fromEntries(await Promise.all(names.map(async name => [name, await readFile(path.join(root, 'sql/migrations', name), 'utf8')])));
+const certificate = await readFile(path.join(root, 'src/db/prod-ca-2021.crt'), 'utf8');
+await mkdir(path.join(root, 'generated'), { recursive: true });
+await build({
+  absWorkingDir: root,
+  entryPoints: ['server.ts'],
+  outfile: 'generated/server.mjs',
+  bundle: true,
+  packages: 'external',
+  platform: 'node',
+  target: 'node24',
+  format: 'esm',
+  minifySyntax: true,
+  legalComments: 'none',
+  define: {
+    'process.env.VERCEL': '"1"',
+    '__EQUIPHUB_MIGRATIONS__': JSON.stringify(migrations),
+    '__EQUIPHUB_DATABASE_CA__': JSON.stringify(certificate),
+  },
+});
+console.log('Compiled a serverless JavaScript bundle with migrations and database CA.');

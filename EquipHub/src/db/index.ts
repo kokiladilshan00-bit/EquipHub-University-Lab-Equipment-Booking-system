@@ -6,6 +6,7 @@ import path from 'node:path';
 import { rootCertificates } from 'node:tls';
 import * as schema from './schema.ts';
 
+declare const __EQUIPHUB_DATABASE_CA__: string | undefined;
 function connectionOptions() {
   const value = process.env.DATABASE_URL;
   if (!value) return { connectionString: 'postgresql://localhost/equiphub?connect_timeout=1' };
@@ -21,7 +22,7 @@ function connectionOptions() {
     connectionString: url.toString(),
     ssl: disable ? false : {
       rejectUnauthorized: true,
-      ...(supabase ? { ca: [...rootCertificates, readFileSync(caPath, 'utf8')] } : {}),
+      ...(supabase ? { ca: [...rootCertificates, (typeof __EQUIPHUB_DATABASE_CA__ !== 'undefined' ? __EQUIPHUB_DATABASE_CA__ : readFileSync(caPath, 'utf8'))] } : {}),
     },
   };
 }

@@ -5,6 +5,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { pool, assertDatabaseConfiguration } from './index.ts';
 
+declare const __EQUIPHUB_MIGRATIONS__: Record<string, string> | undefined;
 const files = ['001_equip_hub_schema.sql', '002_auth_and_uploads.sql', '003_desktop_auth.sql', '004_session_secret.sql'];
 let ready: Promise<void> | undefined;
 
@@ -20,7 +21,8 @@ async function migrate(): Promise<void> {
       const { rowCount } = await client.query('SELECT 1 FROM equiphub_migrations WHERE name = $1', [name]);
       if (!rowCount) {
         const rootFile = path.resolve(process.cwd(), 'sql/migrations', name);
-        const sql = readFileSync(existsSync(rootFile) ? rootFile : new URL('../../sql/migrations/' + name, import.meta.url), 'utf8');
+        const sql = typeof __EQUIPHUB_MIGRATIONS__ !== 'undefined' ? __EQUIPHUB_MIGRATIONS__[name] : readFileSync(existsSync(rootFile) ? rootFile : new URL('../../sql/migrations/' + name, import.meta.url), 'utf8');
+        if (!sql) throw new Error('Missing migration: ' + name);
         await client.query(sql);
         await client.query('INSERT INTO equiphub_migrations(name) VALUES ($1)', [name]);
       }
