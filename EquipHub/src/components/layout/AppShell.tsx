@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
+  ArrowUpCircle,
   AlertTriangle,
   BarChart3,
   Bell,
@@ -26,6 +27,7 @@ import {
 import { useAuth } from '../../context/AuthContext.tsx';
 import { useToast } from '../../context/ToastContext.tsx';
 import { apiRequest } from '../../lib/api.ts';
+import { hasNewUpdate, useDesktopUpdates } from '../../lib/desktopUpdates.ts';
 import type { NotificationItem, Profile } from '../../types/equipHub.ts';
 import { formatDateTime } from '../ui/Common.tsx';
 
@@ -45,6 +47,16 @@ export function AppShell() {
   const [bellOpen, setBellOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const { state: updateState } = useDesktopUpdates();
+  const newUpdate = hasNewUpdate(updateState);
+  const announcedVersion = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (newUpdate && updateState?.latestVersion && announcedVersion.current !== updateState.latestVersion) {
+      announcedVersion.current = updateState.latestVersion;
+      pushToast(`EquipHub v${updateState.latestVersion} is available`, 'info', 'Open Settings → Account to view the download and install it.');
+    }
+  }, [newUpdate, updateState?.latestVersion, pushToast]);
 
   // Onboarding modal state for first-time Google OAuth users with PENDING regNo
   const [regNo, setRegNo] = useState('');
@@ -96,7 +108,7 @@ export function AppShell() {
         { to: '/notifications', label: 'Notifications', icon: <Bell className="h-4 w-4" /> },
         { to: '/admin/reports', label: 'Reports & Analytics', icon: <BarChart3 className="h-4 w-4" /> },
         { to: '/admin/logs', label: 'Activity Logs', icon: <Activity className="h-4 w-4" /> },
-        { to: '/admin/settings', label: 'Settings', icon: <Settings className="h-4 w-4" /> },
+        { to: '/settings', label: 'Settings', icon: <Settings className="h-4 w-4" /> },
       ]
     : [
         { to: '/dashboard', label: 'Dashboard', icon: <LayoutDashboard className="h-4 w-4" />, end: true },
@@ -106,6 +118,7 @@ export function AppShell() {
         { to: '/calendar', label: 'Booking Calendar', icon: <Calendar className="h-4 w-4" /> },
         { to: '/notifications', label: 'Notifications', icon: <Bell className="h-4 w-4" /> },
         { to: '/profile', label: 'My Profile', icon: <UserCircle className="h-4 w-4" /> },
+        { to: '/settings', label: 'Settings', icon: <Settings className="h-4 w-4" /> },
       ];
 
   const handleMarkRead = async (id: string) => {
@@ -215,6 +228,7 @@ export function AppShell() {
           >
             {item.icon}
             <span className="truncate">{item.label}</span>
+            {item.to === '/settings' && newUpdate && <span className="ml-auto h-2.5 w-2.5 shrink-0 rounded-full bg-amber-400" aria-label="Software update available" />}
           </NavLink>
         ))}
       </nav>
@@ -276,6 +290,12 @@ export function AppShell() {
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
+            {newUpdate && (
+              <Link to="/settings/account" aria-label="Software update available" className="flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-2 text-xs font-semibold text-[#1D4ED8] hover:bg-blue-100">
+                <ArrowUpCircle className="h-4 w-4 shrink-0" />
+                <span className="hidden sm:inline">{updateState?.status === 'downloaded' ? 'Update ready' : updateState?.status === 'downloading' ? `Update ${Math.round(updateState.progress ?? 0)}%` : 'New update'}</span>
+              </Link>
+            )}
             <div className="relative">
               <button
                 type="button"
@@ -349,7 +369,7 @@ export function AppShell() {
             </div>
 
             <Link
-              to={isAdmin ? '/admin/settings' : '/profile'}
+              to="/settings/account"
               className="hidden sm:flex items-center gap-2.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-left hover:bg-slate-50"
             >
               <UserCheck className="h-4 w-4 text-[#1D4ED8]" />

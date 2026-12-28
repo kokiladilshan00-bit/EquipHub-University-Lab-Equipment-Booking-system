@@ -1,16 +1,16 @@
 'use strict';
-const { app, BrowserWindow, Menu, dialog, shell, session, protocol, safeStorage } = require('electron');
+const { app, BrowserWindow, Menu, dialog, shell, session, protocol, safeStorage, ipcMain } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('node:path');
-const { ORIGIN, isTrustedUrl, isExternalHttps, getApiBase } = require('./security.cjs');
+const { ORIGIN, isTrustedUrl, isExternalHttps, getApiBase, isTrustedUpdaterSender } = require('./security.cjs');
+const { createUpdateController, UPDATE_INTERVAL_MS } = require('./updates.cjs');
 const { createSessionStore, createHandler } = require('./transport.cjs');
 const config = require('./config.json');
 const base = getApiBase(config.apiUrl);
 protocol.registerSchemesAsPrivileged([{scheme:'equiphub', privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
 
 let mainWindow;
-let updateChecking = false;
-let updateReady = false;
+let updates;
 
 function loadApp() {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.loadURL(ORIGIN).catch(console.error);
@@ -55,49 +55,40 @@ function createWindow() {
   loadApp();
 }
 
-async function checkForUpdates(manual = false) {
-  if (!app.isPackaged) {
-    if (manual) await dialog.showMessageBox({ message: 'Updates are available in installed release builds.' });
-    return;
+function setupUpdater() {
+  updates = createUpdateController({
+    updater: autoUpdater,
+    packaged: app.isPackaged,
+    currentVersion: app.getVersion(),
+    onState: state => {
+      if (mainWindow && !mainWindow.isDestroyed() && isTrustedUrl(mainWindow.webContents.getURL())) {
+        mainWindow.webContents.send('equiphub:updates:state', state);
+      }
+    },
+  });
+  const actions = {
+    'equiphub:updates:get': () => updates.snapshot(),
+    'equiphub:updates:check': () => updates.check(),
+    'equiphub:updates:download': () => updates.download(),
+    'equiphub:updates:install': () => updates.install(),
+  };
+  for (const [channel, action] of Object.entries(actions)) {
+    ipcMain.handle(channel, event => {
+      if (!isTrustedUpdaterSender(event, mainWindow)) throw new Error('Untrusted update request.');
+      return action();
+    });
   }
-  if (updateReady) {
-    if (manual) autoUpdater.quitAndInstall(false, true);
-    return;
+  if (app.isPackaged) {
+    setTimeout(() => void updates.check(), 5000).unref();
+    setInterval(() => void updates.check(), UPDATE_INTERVAL_MS).unref();
   }
-  if (updateChecking) return;
-  updateChecking = true;
-  try {
-    const result = await autoUpdater.checkForUpdates();
-    if (manual && result && !result.isUpdateAvailable) await dialog.showMessageBox({ message: 'EquipHub is up to date.' });
-  } catch (error) {
-    console.error('Update check failed:', error.message);
-    if (manual) await dialog.showMessageBox({ type: 'warning', message: 'Could not check for updates. Please try again later.' });
-  } finally { updateChecking = false; }
 }
 
-function setupUpdater() {
-  if (!app.isPackaged) return;
-  // electron-builder generates the public GitHub feed. No GH_TOKEN,
-  // personal access token, or private credentials are stored in this app.
-  autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
-  autoUpdater.allowDowngrade = false;
-  autoUpdater.allowPrerelease = false;
-  autoUpdater.on('error', (error) => console.error('Auto-update:', error.message));
-  autoUpdater.on('update-downloaded', async (info) => {
-    updateReady = true;
-    try {
-      const result = await dialog.showMessageBox({
-        type: 'info', title: 'EquipHub update downloaded',
-        message: 'EquipHub ' + info.version + ' is ready to install.',
-        detail: 'Restart now to install it, or continue working. The update will install when you close EquipHub.',
-        buttons: ['Restart and update', 'Later'], defaultId: 0, cancelId: 1,
-      });
-      if (result.response === 0) autoUpdater.quitAndInstall(false, true);
-    } catch (error) { console.error(error.message); }
-  });
-  setTimeout(() => void checkForUpdates(), 5000).unref();
-  setInterval(() => void checkForUpdates(), 60 * 60 * 1000).unref();
+function openUpdateSettings() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.loadURL(ORIGIN + '/settings/account').catch(console.error);
+  }
+  void updates?.check();
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -117,14 +108,14 @@ if (!app.requestSingleInstanceLock()) {
       { label: 'EquipHub', submenu: [
         { label: 'Reload', accelerator: 'Ctrl+R', click: loadApp },
         { type: 'separator' },
-        { label: 'Check for updates', click: () => void checkForUpdates(true) },
+        { label: 'Check for updates', click: openUpdateSettings },
         { label: 'About', click: () => void dialog.showMessageBox({ title: 'EquipHub', message: 'EquipHub ' + app.getVersion() }) },
         { type: 'separator' }, { role: 'quit' },
       ] },
       { role: 'editMenu' },
     ]));
-    createWindow();
     setupUpdater();
+    createWindow();
   }).catch((error) => { console.error(error); app.quit(); });
   app.on('window-all-closed', () => app.quit());
 }

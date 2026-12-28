@@ -22,4 +22,10 @@ function apiTarget(base,value) {
   if(!url.pathname.startsWith('/api/')) throw new Error('Not an API route');
   return new URL(getApiBase(base)+url.pathname+url.search).href;
 }
-module.exports={ORIGIN,isTrustedUrl,isExternalHttps,getApiBase,apiTarget};
+// Reject messages from remote pages, child frames and other windows.
+function isTrustedUpdaterSender(event, window) {
+  if (!window || window.isDestroyed() || !event || event.sender !== window.webContents) return false;
+  const frame = event.senderFrame;
+  return Boolean(frame && frame === window.webContents.mainFrame && isTrustedUrl(frame.url));
+}
+module.exports={ORIGIN,isTrustedUrl,isExternalHttps,getApiBase,apiTarget,isTrustedUpdaterSender};

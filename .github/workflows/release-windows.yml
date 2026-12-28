@@ -90,6 +90,9 @@ jobs:
           Copy-Item -Path ../EquipHub/dist/* -Destination web -Recurse -Force
           if (!(Test-Path web/index.html)) { throw 'Bundled frontend is missing' }
       - run: npm ci
+      - name: Test account and updater UI in Electron
+        run: npm run smoke
+        timeout-minutes: 2
       - name: Set monotonically increasing release version
         run: |
           $version = "1.0.${{ github.run_number }}"

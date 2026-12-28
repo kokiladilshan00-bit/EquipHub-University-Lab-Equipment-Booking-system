@@ -2,6 +2,7 @@ import React from 'react';
 import { DesktopSignInPage } from './pages/auth/DesktopSignInPage.tsx';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/layout/AppShell.tsx';
+import { AccountSettingsPage, SettingsLayout, SettingsIndex } from './pages/shared/SettingsPages.tsx';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import { ToastProvider } from './context/ToastContext.tsx';
 import {
@@ -130,6 +131,11 @@ export default function App() {
               <Route path="/calendar" element={<BookingCalendarPage />} />
               <Route path="/notifications" element={<NotificationsPage />} />
               <Route path="/profile" element={<ProfilePage />} />
+              <Route path="/settings" element={<SettingsLayout />}>
+                <Route index element={<SettingsIndex />} />
+                <Route path="account" element={<AccountSettingsPage />} />
+                <Route path="laboratory" element={<AdminRoute><AdminSettingsPage /></AdminRoute>} />
+              </Route>
 
               {/* Administrator Routes */}
               <Route
@@ -248,7 +254,7 @@ export default function App() {
                 path="/admin/settings"
                 element={
                   <AdminRoute>
-                    <AdminSettingsPage />
+                    <Navigate to="/settings/laboratory" replace />
                   </AdminRoute>
                 }
               />

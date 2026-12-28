@@ -6,8 +6,8 @@ The packaged application includes its React frontend. It calls the EquipHub Supa
 
 Sign in with your registered email and password. The Windows account's secure credential encryption protects the session in the main process, not renderer localStorage. Closing and reopening EquipHub restores a still-valid session. Logout revokes the server-side session and removes the local file. Sessions expire after 90 days of inactivity or when revoked by password reset/administrator. Google OAuth is not offered by the packaged desktop app, because its previous external browser redirect depended on Vercel; existing Google-only accounts need an administrator-issued password reset before using the desktop.
 
-- The app checks public GitHub releases on startup and hourly, downloads updates automatically, and installs on exit or chosen restart.
-- Use **EquipHub → Check for updates** to check manually.
+- Open **Settings → Account → Software updates** to see the installed version, latest release, live download progress, and **Restart & install**. The app checks public GitHub releases at startup and every 10 minutes, downloads newer releases automatically, and installs on exit or chosen restart.
+- A new update shows a notice in the app header and a dot on Settings. Use **Check for updates** in Account or the desktop menu to check manually.
 - Preserve the publicly available installer, blockmap and latest.yml together.
 - Installers are unsigned until the project supplies a Windows code-signing certificate; SmartScreen may show a warning. Verify the release source.
 

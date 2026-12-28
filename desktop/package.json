@@ -7,8 +7,9 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "check": "node --check main.cjs && node --check preload.cjs && node --check transport.cjs && node --test test/*.test.cjs",
-    "dist": "electron-builder --win nsis --x64 --publish never"
+    "check": "node --check main.cjs && node --check preload.cjs && node --check transport.cjs && node --check updates.cjs && node --check test/electron-smoke.cjs && node --test test/*.test.cjs",
+    "dist": "electron-builder --win nsis --x64 --publish never",
+    "smoke": "electron test/electron-smoke.cjs"
   },
   "dependencies": {
     "electron-updater": "6.8.11"
@@ -32,7 +33,8 @@
       "offline.html",
       "package.json",
       "transport.cjs",
-      "web/**/*"
+      "web/**/*",
+      "updates.cjs"
     ],
     "win": {
       "target": [
