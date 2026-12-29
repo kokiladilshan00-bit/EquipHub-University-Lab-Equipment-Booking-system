@@ -15,11 +15,15 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Moon,
+  Sun,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ChevronRight,
   PackageCheck,
   PackageOpen,
   PlusSquare,
   Settings,
-  UserCheck,
   UserCircle,
   Users,
   X,
@@ -30,6 +34,15 @@ import { apiRequest } from '../../lib/api.ts';
 import { hasNewUpdate, useDesktopUpdates } from '../../lib/desktopUpdates.ts';
 import type { NotificationItem, Profile } from '../../types/equipHub.ts';
 import { formatDateTime } from '../ui/Common.tsx';
+import { EquipHubMark } from '../brand/EquipHubMark.tsx';
+import './workspace.css';
+
+function readPreference(key: string, fallback: string) {
+  try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
+}
+function writePreference(key: string, value: string) {
+  try { localStorage.setItem(key, value); } catch { /* Storage unavailable */ }
+}
 
 interface NavEntry {
   to: string;
@@ -44,6 +57,16 @@ export function AppShell() {
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => readPreference('equiphub.sidebar', 'expanded') === 'collapsed');
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => readPreference('equiphub.theme', 'light') === 'dark' ? 'dark' : 'light');
+  useEffect(() => { writePreference('equiphub.sidebar', collapsed ? 'collapsed' : 'expanded'); }, [collapsed]);
+  useEffect(() => { writePreference('equiphub.theme', theme); }, [theme]);
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const close = (e: KeyboardEvent) => { if (e.key === 'Escape') setMobileOpen(false); };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [mobileOpen]);
   const [bellOpen, setBellOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -184,112 +207,67 @@ export function AppShell() {
         ? 'Lecturer'
         : 'Student';
 
-  const sidebarContent = (
-    <div className="flex h-full flex-col bg-[#0A192F] text-slate-100">
-      <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <Link
-            to={isAdmin ? '/admin' : '/dashboard'}
-            className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
-          >
-            EquipHub
-          </Link>
-          <span
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2 py-1 text-[10px] font-semibold leading-none text-emerald-300"
-            aria-label="Online"
-          >
-            <span className="online-status-dot h-1.5 w-1.5 rounded-full bg-[#22C55E]" aria-hidden="true" />
-            Online
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={() => setMobileOpen(false)}
-          className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 lg:hidden"
-          aria-label="Close navigation menu"
-        >
-          <X className="h-5 w-5" />
-        </button>
-      </div>
+  const navGroups = isAdmin
+    ? [{ label: 'Overview', items: navItems.slice(0, 1) },
+       { label: 'Inventory', items: navItems.slice(1, 3) },
+       { label: 'Reservations', items: navItems.slice(3, 6) },
+       { label: 'Lab operations', items: navItems.slice(6, 9) },
+       { label: 'Management', items: navItems.slice(9, 13) },
+       { label: 'Preferences', items: navItems.slice(13) }]
+    : [{ label: 'Workspace', items: navItems.slice(0, 5) },
+       { label: 'Account', items: navItems.slice(5) }];
 
-      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
-        {navItems.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
-            className={({ isActive }) =>
-              `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
-                isActive
-                  ? 'bg-[#1D4ED8] text-white'
-                  : 'text-slate-300 hover:bg-white/8 hover:text-white'
-              }`
-            }
-          >
-            {item.icon}
-            <span className="truncate">{item.label}</span>
-            {item.to === '/settings' && newUpdate && <span className="ml-auto h-2.5 w-2.5 shrink-0 rounded-full bg-amber-400" aria-label="Software update available" />}
-          </NavLink>
+  const initials = profile.fullName.split(' ').filter(Boolean).slice(0, 2).map(n => n[0]).join('').toUpperCase();
+  const sidebarContent = (compact: boolean, mobile: boolean) => (
+    <div className={`eh-sidebar-content ${compact ? 'eh-sidebar-compact' : ''}`}>
+      <div className="eh-sidebar-brand">
+        <Link to={isAdmin ? '/admin' : '/dashboard'} className="eh-brand-link" aria-label="EquipHub dashboard">
+          <EquipHubMark compact />
+          {!compact && <div><strong>EquipHub</strong><span>University of Vavuniya</span></div>}
+        </Link>
+        {mobile && <button type="button" className="eh-sidebar-toggle" onClick={() => setMobileOpen(false)} aria-label="Close navigation menu"><X size={19} /></button>}
+      </div>
+      <nav className="eh-sidebar-nav" aria-label="Main navigation">
+        {navGroups.map(group => (
+          <div className="eh-nav-group" key={group.label}>
+            {!compact && <p className="eh-nav-label">{group.label}</p>}
+            {group.items.map(item => (
+              <NavLink key={item.to} to={item.to} end={item.end} title={compact ? item.label : undefined} aria-label={item.label}
+                className={({ isActive }) => `eh-nav-item ${isActive ? 'eh-nav-active' : ''}`}>
+                {item.icon}
+                {!compact && <span className="eh-nav-text">{item.label}</span>}
+                {item.to === '/settings' && newUpdate && <span className="eh-nav-update" aria-label="Software update available" />}
+              </NavLink>
+            ))}
+          </div>
         ))}
       </nav>
-
-      <div className="border-t border-white/10 p-3">
-        <div className="mb-2 px-3 py-2">
-          <p className="truncate text-sm font-semibold text-white">{profile.fullName}</p>
-          <p className="truncate text-xs text-slate-400">
-            {roleTitle} · {profile.registrationNo}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-300 hover:bg-white/8 hover:text-white transition-colors"
-        >
-          <LogOut className="h-4 w-4" />
-          <span>Logout</span>
-        </button>
+      <div className="eh-sidebar-footer">
+        {!compact && <div className="eh-sidebar-profile"><span className="eh-user-avatar" aria-hidden="true">{initials}</span><div><strong>{profile.fullName}</strong><span>{roleTitle}</span></div></div>}
+        <button type="button" onClick={handleLogout} className="eh-nav-item" aria-label="Logout" title={compact ? 'Logout' : undefined}><LogOut size={17} />{!compact && <span>Logout</span>}</button>
       </div>
     </div>
   );
 
   return (
-    <div className="flex min-h-screen bg-[#F8FAFC] text-[#0F172A]">
-      {/* Desktop Sidebar */}
-      <aside className="hidden w-64 shrink-0 lg:block no-print">{sidebarContent}</aside>
-
-      {/* Mobile Drawer */}
+    <div className="equip-workspace" data-theme={theme}>
+      <aside className={`eh-desktop-sidebar no-print ${collapsed ? 'eh-collapsed' : ''}`}>{sidebarContent(collapsed, false)}</aside>
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden no-print">
-          <div className="w-64 shrink-0 shadow-xl">{sidebarContent}</div>
-          <button
-            type="button"
-            aria-label="Close overlay"
-            className="flex-1 bg-slate-950/50"
-            onClick={() => setMobileOpen(false)}
-          />
+        <div className="eh-mobile-overlay no-print">
+          <aside className="eh-mobile-sidebar">{sidebarContent(false, true)}</aside>
+          <button type="button" aria-label="Close overlay" className="eh-backdrop" onClick={() => setMobileOpen(false)} />
         </div>
       )}
-
-      {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 sm:px-6 no-print">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileOpen(true)}
-              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
-              aria-label="Open menu"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
-            <div className="min-w-0">
-              <p className="truncate font-display text-base font-semibold text-slate-900">
-                {currentNavLabel}
-              </p>
-            </div>
+      <div className="eh-main">
+        <header className="eh-header no-print">
+          <div className="eh-header-left">
+            <button type="button" onClick={() => setMobileOpen(true)} className="eh-header-icon eh-mobile-open" aria-label="Open menu" aria-expanded={mobileOpen}><Menu size={19} /></button>
+            <button type="button" onClick={() => setCollapsed(c => !c)} className="eh-header-icon eh-desktop-collapse" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!collapsed} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>{collapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}</button>
+            <div className="eh-breadcrumb"><span>Workspace</span><ChevronRight size={14} /><strong>{currentNavLabel}</strong></div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="eh-header-actions">
+            <button type="button" className="eh-header-icon" onClick={() => setTheme(t => t === 'light' ? 'dark' : 'light')} aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'} title={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}>{theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}</button>
             {newUpdate && (
               <Link to="/settings/account" aria-label="Software update available" className="flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-2 text-xs font-semibold text-[#1D4ED8] hover:bg-blue-100">
                 <ArrowUpCircle className="h-4 w-4 shrink-0" />
@@ -300,8 +278,9 @@ export function AppShell() {
               <button
                 type="button"
                 onClick={() => setBellOpen((o) => !o)}
-                className="relative flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                className="eh-header-icon relative"
                 aria-label="Notifications"
+                aria-expanded={bellOpen}
               >
                 <Bell className="h-4 w-4" />
                 {unreadCount > 0 && (
@@ -370,10 +349,10 @@ export function AppShell() {
 
             <Link
               to="/settings/account"
-              className="hidden sm:flex items-center gap-2.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-left hover:bg-slate-50"
+              className="eh-header-profile"
             >
-              <UserCheck className="h-4 w-4 text-[#1D4ED8]" />
-              <div className="leading-tight">
+              <span className="eh-user-avatar" aria-hidden="true">{initials}</span>
+              <div className="eh-header-profile-text leading-tight">
                 <p className="text-xs font-semibold text-slate-900 whitespace-nowrap">
                   {profile.fullName}
                 </p>
@@ -383,7 +362,7 @@ export function AppShell() {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1320px] flex-1 p-4 sm:p-6 lg:p-8">
+        <main className="eh-content">
           <Outlet />
         </main>
       </div>

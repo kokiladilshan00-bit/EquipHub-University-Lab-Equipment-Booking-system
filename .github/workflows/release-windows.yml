@@ -61,6 +61,32 @@ jobs:
       - run: npm run check
         working-directory: desktop
 
+  renderer-preview:
+    if: github.event_name == 'pull_request'
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --legacy-peer-deps
+        working-directory: EquipHub
+      - run: npm run dev:electron -- --prepare-only
+        working-directory: EquipHub
+      - run: npm ci
+        working-directory: desktop
+      - name: Smoke test actual Electron renderer
+        run: xvfb-run -a -s "-screen 0 1600x1100x24" ./node_modules/.bin/electron --no-sandbox test/electron-smoke.cjs
+        working-directory: desktop
+        timeout-minutes: 3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: EquipHub-dashboard-previews
+          path: desktop/test-screenshots/*.png
+          if-no-files-found: error
+
   release:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: validate

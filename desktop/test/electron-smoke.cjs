@@ -53,6 +53,10 @@ app.whenReady().then(async()=>{
   let authenticated = false;
   let loginAttempts = 0;
   let pendingLogin = null;
+  let reminders = 0;
+  let dashboardError = false;
+  const booking = { id:'booking-1', requesterName:'Demo Student One', requesterRole:'student', requesterRegNo:'ICT/2023/001', equipmentName:'Precision Mobile Workstation', assetCode:'LAB001', startDatetime:'2026-12-30T10:00:00Z', endDatetime:'2026-12-30T12:00:00Z', status:'pending' };
+  const issue = { issueId:'issue-1', bookingId:'overdue-1', equipmentName:'Network Switch', assetCode:'LAB005', requesterName:'Demo Lecturer', requesterRegNo:'LEC/001', endDatetime:'2026-12-27T08:00:00Z', isOverdue:true };
   protocol.handle('equiphub',createHandler({root:path.join(__dirname,'..','web'),base:'https://test.supabase.co/functions/v1/equiphub-api',gatewayKey:'mock-public-key',store:{get:()=>null,set:()=>{}},fetchImpl:async(url, options)=>{
     const endpoint = new URL(url).pathname;
     if(endpoint.endsWith('/api/auth/me')) return authenticated ? Response.json({profile}) : Response.json({error:'Please sign in.'},{status:401});
@@ -69,9 +73,10 @@ app.whenReady().then(async()=>{
     if(endpoint.endsWith('/api/auth/logout')) { authenticated = false; return Response.json({ok:true}); }
     if(endpoint.endsWith('/api/notifications')) return Response.json({notifications:[],unreadCount:0});
     if(endpoint.endsWith('/api/settings')) return Response.json({settings:{labName:'Demo Lab',labCode:'LAB-01',location:'Campus',operatingHours:'08:00–17:00',maxBookingHours:24,overdueGraceMinutes:30}});
-    if(endpoint.endsWith('/api/dashboard/summary')) return Response.json({stats:{totalEquipment:0,availableEquipment:0,pendingRequests:0,approvedBookings:0,issuedEquipment:0,overdueEquipment:0,damagedEquipment:0}});
-    if(endpoint.endsWith('/api/bookings')) return Response.json({bookings:[]});
-    if(endpoint.endsWith('/api/issues')) return Response.json({currentlyIssued:[]});
+    if(endpoint.endsWith('/api/dashboard/summary')) return dashboardError ? Response.json({error:'Service temporarily unavailable'},{status:503}) : Response.json({stats:{totalEquipment:6,availableEquipment:3,pendingRequests:1,approvedBookings:0,issuedEquipment:2,overdueEquipment:1,damagedEquipment:1}});
+    if(endpoint.endsWith('/api/bookings')) return Response.json({bookings:[booking]});
+    if(endpoint.endsWith('/api/issues')) return Response.json({currentlyIssued:[issue]});
+    if(endpoint.endsWith('/api/overdue/overdue-1/notify')) { assert.equal(options.method,'POST'); reminders++; return Response.json({ok:true}); }
     return Response.json({});
   }}));
   win=new BrowserWindow({show:false,width:1280,height:850,...desktopWindowChrome(),webPreferences:{preload:path.join(__dirname,'..','preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,webSecurity:true}});
@@ -146,6 +151,49 @@ app.whenReady().then(async()=>{
   pendingLogin();
   await waitFor(()=>js('location.pathname==="/admin"'),'admin redirect');
   assert.equal(loginAttempts,2);
+  await waitFor(()=>textIncludes('Laboratory dashboard'),'redesigned administrator dashboard');
+  await waitFor(()=>textIncludes('Network Switch'),'overdue record loaded');
+  await waitFor(()=>textIncludes('Precision Mobile Workstation'),'pending booking loaded');
+  assert.equal(await js('document.querySelector(".dash-ring-center strong").textContent'),'50%');
+  await js('document.fonts.ready.then(() => true)');
+  // The CI display may be smaller than the requested window; enlarge for the dashboard capture.
+  win.setSize(1440,960);
+  await tick();
+  fs.writeFileSync(path.join(screenshots,'dashboard-light.png'),(await win.webContents.capturePage()).toPNG());
+  await clickButton('Notify');
+  await waitFor(()=>Promise.resolve(reminders===1),'overdue notification POST preserved');
+  await waitFor(()=>textIncludes('Overdue reminder sent to borrower'),'notification feedback');
+  await js('document.querySelector("[aria-label=\'Switch to dark mode\']").click()');
+  await waitFor(()=>js('document.querySelector(".equip-workspace").dataset.theme==="dark"'),'dark theme');
+  await tick();
+  fs.writeFileSync(path.join(screenshots,'dashboard-dark.png'),(await win.webContents.capturePage()).toPNG());
+  // Collapse is a desktop-only control. The renderer can be narrower than 1024 on CI displays.
+  if(await js('innerWidth >= 1024')) {
+    await js('document.querySelector("[aria-label=\'Collapse sidebar\']").click()');
+    await waitFor(()=>js('!!document.querySelector(".eh-collapsed")'),'collapsed sidebar');
+  }
+  await win.loadURL('equiphub://app/admin');
+  await waitFor(()=>js('document.querySelector(".equip-workspace")?.dataset.theme==="dark"'),'theme survives reload');
+  if(await js('innerWidth >= 1024')) {
+    assert.equal(await js('!!document.querySelector(".eh-collapsed")'),true);
+    await js('document.querySelector("[aria-label=\'Expand sidebar\']").click()');
+  }
+  await js('document.querySelector("[aria-label=\'Switch to light mode\']").click()');
+  win.setSize(800,600);
+  await waitFor(()=>js('getComputedStyle(document.querySelector(".eh-mobile-open")).display!=="none"'),'compact dashboard navigation');
+  await js('document.querySelector("[aria-label=\'Open menu\']").click()');
+  await waitFor(()=>js('!!document.querySelector(".eh-mobile-overlay")'),'compact navigation drawer');
+  await js('window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"}))');
+  await waitFor(()=>js('!document.querySelector(".eh-mobile-overlay")'),'Escape closes navigation');
+  assert.equal(await js('document.querySelector(".desktop-viewport") ? document.querySelector(".desktop-viewport").scrollWidth <= document.querySelector(".desktop-viewport").clientWidth + 1 : document.documentElement.scrollWidth <= innerWidth + 1'),true);
+  fs.writeFileSync(path.join(screenshots,'dashboard-compact.png'),(await win.webContents.capturePage()).toPNG());
+  dashboardError=true;
+  await js('document.querySelector("[aria-label=\'Refresh dashboard\']").click()');
+  await waitFor(()=>textIncludes('Unable to refresh dashboard'),'dashboard API error state');
+  await waitFor(()=>textIncludes('Previously loaded data is shown.'),'retained previously loaded dashboard data');
+  dashboardError=false;
+  win.setSize(1280,850);
+
   await win.loadURL('equiphub://app/settings/account');
   await waitFor(()=>textIncludes('Software updates'),'Account page');
   await waitFor(()=>textIncludes('v1.0.7'),'installed version');
@@ -159,7 +207,7 @@ app.whenReady().then(async()=>{
   await waitFor(()=>textIncludes('Restart & install'),'restored update state');
   await clickButton('Restart & install');
   await waitFor(()=>Promise.resolve(updater.installed),'install action');
-  console.log('Electron UI smoke test passed: responsive branded login, validation, password toggle, recovery and registration links, API error, loading, role redirect, real updater IPC, and installation action.');
+  console.log('Electron UI smoke test passed: responsive branded login, validation, password toggle, recovery and registration links, API error, loading, role redirect, real updater IPC, installation action, dashboard chart, reminder, responsive navigation, persistent theme and dashboard error state.');
   clearTimeout(timer);
   app.exit(0);
 }).catch(error=>{console.error(error);clearTimeout(timer);app.exit(1);});
