@@ -77,10 +77,11 @@ jobs:
       - run: npm ci
         working-directory: desktop
       - name: Smoke test actual Electron renderer
-        run: xvfb-run -a -s "-screen 0 1600x1100x24" npm run smoke
+        run: xvfb-run -a -s "-screen 0 1600x1100x24" ./node_modules/.bin/electron --no-sandbox test/electron-smoke.cjs
         working-directory: desktop
         timeout-minutes: 3
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: EquipHub-dashboard-previews
           path: desktop/test-screenshots/*.png
