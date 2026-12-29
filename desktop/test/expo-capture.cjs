@@ -54,10 +54,10 @@ app.whenReady().then(async()=>{
   await waitFor(includes('Laboratory dashboard'),'redesigned admin dashboard');
   await waitFor('document.querySelector(".dash-ring-center strong")?.textContent !== "—" && !!document.querySelector(".dash-ring-center strong")','live inventory chart');
   await delay(1000);await capture('07-admin-dashboard');
-  await js('document.querySelector("[aria-label=\\'Switch to dark mode\\']").click()');
+  await js(`document.querySelector('[aria-label="Switch to dark mode"]').click()`);
   await waitFor('document.querySelector(".equip-workspace")?.dataset.theme==="dark"','dark mode');
   await capture('07b-admin-dark');
-  await js('document.querySelector("[aria-label=\\'Switch to light mode\\']").click()');
+  await js(`document.querySelector('[aria-label="Switch to light mode"]').click()`);
   await waitFor('document.querySelector(".equip-workspace")?.dataset.theme==="light"','light mode');
   await page('/admin/equipment','Equipment Management','08-inventory');
   await page('/admin/approvals','Booking Approvals','09-approvals');
