@@ -1,0 +1,50 @@
+name: Expo demo capture (isolated database)
+on:
+  push:
+    branches: [expo-demo-v1-0-14]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: equiphub
+          POSTGRES_PASSWORD: ci-demo-only
+          POSTGRES_DB: equiphub_expo
+        ports: [5432:5432]
+        options: --health-cmd "pg_isready -U equiphub -d equiphub_expo" --health-interval 10s --health-timeout 5s --health-retries 5
+    env:
+      DATABASE_URL: postgresql://equiphub:ci-demo-only@127.0.0.1:5432/equiphub_expo?sslmode=disable
+      EXPO_CAPTURE_PASSWORD: ExpoCaptureOnly123!
+      EQUIPHUB_NO_LISTEN: 'true'
+      SEED_DEMO_DATA: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --legacy-peer-deps
+        working-directory: EquipHub
+      - run: npm run dev:electron -- --prepare-only
+        working-directory: EquipHub
+      - run: npm ci
+        working-directory: desktop
+      - name: Start real API with synthetic database and capture UI
+        run: |
+          set -e
+          (cd EquipHub && node --import tsx scripts/expo-server.ts) > /tmp/expo-server.log 2>&1 &
+          PID=$!
+          trap 'kill $PID 2>/dev/null || true; cat /tmp/expo-server.log' EXIT
+          for i in $(seq 1 40); do grep -q 'Disposable Expo database initialized' /tmp/expo-server.log && break; sleep 1; done
+          grep -q 'Disposable Expo database initialized' /tmp/expo-server.log
+          cd desktop
+          xvfb-run -a -s '-screen 0 1600x1100x24' ./node_modules/.bin/electron test/expo-capture.cjs --no-sandbox
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: EquipHub-expo-v1.0.14-captures
+          path: desktop/expo-captures/*.png
+          if-no-files-found: warn
